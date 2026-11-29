@@ -112,6 +112,16 @@ describe('Project enrollments (e2e)', () => {
       });
     });
 
+    describe('when the message contains HTML', () => {
+      it('should store the message sanitized', async () => {
+        const res = await requestEnroll('Hola <script>alert(1)</script>mundo');
+        expect(res.status).toBe(201);
+
+        const enrollment = await getOutsiderEnrollment();
+        expect(enrollment.requesterMessage).toBe('Hola mundo');
+      });
+    });
+
     describe('when the user already has a pending request', () => {
       it('should return Bad Request and keep a single request', async () => {
         await requestEnroll();
