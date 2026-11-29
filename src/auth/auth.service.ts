@@ -318,10 +318,13 @@ export class AuthService {
       : undefined;
     if (refreshResult?.isValid) {
       if (refreshResult.sessionId) {
-        await this.revokedSessionRepo.save({
-          sessionId: refreshResult.sessionId,
-          expiresAt: refreshResult.expiresAt,
-        });
+        await this.revokedSessionRepo.upsert(
+          {
+            sessionId: refreshResult.sessionId,
+            expiresAt: refreshResult.expiresAt,
+          },
+          ['sessionId'],
+        );
       } else {
         // Token issued before sessions had ids: the only way to end it is the user secret
         user.refreshUserSecret = uuid();

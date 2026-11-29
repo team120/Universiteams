@@ -19,7 +19,7 @@ describe('Auth service', () => {
     findOne: jest.fn(),
     save: jest.fn(),
   };
-  const revokedSessionRepo = { save: jest.fn(), delete: jest.fn() };
+  const revokedSessionRepo = { upsert: jest.fn(), delete: jest.fn() };
   const tokenService = {
     checkRefreshToken: jest.fn(),
     clearTokenCookies: jest.fn(),
@@ -111,10 +111,10 @@ describe('Auth service', () => {
 
       await service.logout(currentUser, response, 'refresh');
 
-      expect(revokedSessionRepo.save).toHaveBeenCalledWith({
-        sessionId: 'session-a',
-        expiresAt,
-      });
+      expect(revokedSessionRepo.upsert).toHaveBeenCalledWith(
+        { sessionId: 'session-a', expiresAt },
+        ['sessionId'],
+      );
       expect(userRepo.save).not.toHaveBeenCalled();
       expect(tokenService.clearTokenCookies).toHaveBeenCalledWith(response);
     });
@@ -122,7 +122,7 @@ describe('Auth service', () => {
     it('should only clear the cookies when there is no refresh token', async () => {
       await service.logout(currentUser, response);
 
-      expect(revokedSessionRepo.save).not.toHaveBeenCalled();
+      expect(revokedSessionRepo.upsert).not.toHaveBeenCalled();
       expect(userRepo.save).not.toHaveBeenCalled();
       expect(tokenService.clearTokenCookies).toHaveBeenCalledWith(response);
     });
@@ -132,7 +132,7 @@ describe('Auth service', () => {
 
       await service.logout(currentUser, response, 'refresh');
 
-      expect(revokedSessionRepo.save).not.toHaveBeenCalled();
+      expect(revokedSessionRepo.upsert).not.toHaveBeenCalled();
       expect(userRepo.save).toHaveBeenCalledTimes(1);
     });
   });
