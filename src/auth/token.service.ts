@@ -115,7 +115,6 @@ export class TokenService {
     isValid: boolean;
     errorMessage?: string;
     sessionId?: string;
-    expiresAt?: Date;
   } {
     try {
       const payload = jwt.verify(
@@ -127,7 +126,6 @@ export class TokenService {
       return {
         isValid: true,
         sessionId: payload.jti,
-        expiresAt: payload.exp ? new Date(payload.exp * 1000) : undefined,
       };
     } catch (err) {
       this.logger.error(err);

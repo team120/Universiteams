@@ -7,6 +7,7 @@ import { PinoLogger } from 'nestjs-pino';
 import { AuthService } from './auth.service';
 import { User, UserSystemRole } from '../user/user.entity';
 import { TokenService } from './token.service';
+import { TokenExpirationTimes } from '../utils/token-expiration/token-expiration-times';
 import { RevokedSession } from './revoked-session.entity';
 import { VerificationMessagesService } from '../email/verification-messages.service';
 import { EntityMapperService } from '../utils/serialization/entity-mapper.service';
@@ -39,6 +40,12 @@ describe('Auth service', () => {
           useValue: revokedSessionRepo,
         },
         { provide: TokenService, useValue: tokenService },
+        {
+          provide: TokenExpirationTimes,
+          useValue: new TokenExpirationTimes({
+            refreshToken: { value: 7, dimension: 'days' },
+          }),
+        },
         { provide: getQueueToken(emailQueueProcessor), useValue: {} },
         { provide: ConfigService, useValue: {} },
         {
@@ -102,18 +109,22 @@ describe('Auth service', () => {
     });
 
     it('should revoke only the session of the refresh token', async () => {
-      const expiresAt = new Date(Date.now() + 1000);
       tokenService.checkRefreshToken.mockReturnValue({
         isValid: true,
         sessionId: 'session-a',
-        expiresAt,
       });
 
+      const before = Date.now();
       await service.logout(currentUser, response, 'refresh');
 
       expect(revokedSessionRepo.upsert).toHaveBeenCalledWith(
-        { sessionId: 'session-a', expiresAt },
+        { sessionId: 'session-a', expiresAt: expect.any(Date) },
         ['sessionId'],
+      );
+      // A renewed token of the session can outlive the presented one
+      const stored = revokedSessionRepo.upsert.mock.calls[0][0].expiresAt;
+      expect(stored.getTime()).toBeGreaterThanOrEqual(
+        before + 7 * 24 * 60 * 60 * 1000,
       );
       expect(userRepo.save).not.toHaveBeenCalled();
       expect(tokenService.clearTokenCookies).toHaveBeenCalledWith(response);

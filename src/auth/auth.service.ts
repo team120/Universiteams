@@ -30,6 +30,11 @@ import { Interest } from '../interest/interest.entity';
 import { EntityMapperService } from '../utils/serialization/entity-mapper.service';
 import { UserAffiliation } from '../user-affiliation/user-affiliation.entity';
 import { Response } from 'express';
+import { add } from 'date-fns';
+import {
+  AcceptedTokens,
+  TokenExpirationTimes,
+} from '../utils/token-expiration/token-expiration-times';
 import { RevokedSession } from './revoked-session.entity';
 import {
   emailQueueProcessor,
@@ -45,6 +50,7 @@ export class AuthService {
     @InjectRepository(RevokedSession)
     private readonly revokedSessionRepo: Repository<RevokedSession>,
     private readonly tokenService: TokenService,
+    private readonly tokenExpirationTimes: TokenExpirationTimes,
     @InjectQueue(emailQueueProcessor)
     private readonly emailQueue: Queue,
     private readonly config: ConfigService,
@@ -321,7 +327,14 @@ export class AuthService {
         await this.revokedSessionRepo.upsert(
           {
             sessionId: refreshResult.sessionId,
-            expiresAt: refreshResult.expiresAt,
+            // Renewals sign newer tokens with the same session id, so keep the
+            // revocation until the latest possible one has expired
+            expiresAt: add(
+              new Date(),
+              this.tokenExpirationTimes.getTokenExpirationInDurationFormat(
+                AcceptedTokens.RefreshToken,
+              ),
+            ),
           },
           ['sessionId'],
         );
