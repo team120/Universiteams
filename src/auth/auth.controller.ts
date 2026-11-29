@@ -106,7 +106,17 @@ export class AuthController {
       request.currentUser,
     );
 
-    const currentUser = this.tokenService.generateTokens(user);
+    // Keep the session id so a later logout also revokes the replaced cookie
+    const refreshToken: string | undefined = request.cookies?.[
+      'refreshToken'
+    ]?.replace('Bearer ', '');
+    const sessionId = refreshToken
+      ? this.tokenService.checkRefreshToken(
+          refreshToken,
+          user.refreshUserSecret,
+        ).sessionId
+      : undefined;
+    const currentUser = this.tokenService.generateTokens(user, sessionId);
     this.tokenService.appendTokenCookies(response, currentUser);
     response.status(200).json();
   }

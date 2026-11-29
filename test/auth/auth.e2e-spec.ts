@@ -700,6 +700,34 @@ describe('auth', () => {
           .findOne({ where: { id: notVerifiedUser.id } });
         expect(user.isEmailVerified).toBe(true);
       });
+      it('should keep the session id of the refresh token', async () => {
+        const verificationEmailTokenService = app.get(
+          VerificationMessagesService,
+        );
+        const verificationTokenInUrl = await verificationEmailTokenService
+          .generateVerifyEmailUrl(notVerifiedUser)
+          .then((url) => url.split('token=')[1]);
+        const sessionIdOf = (cookie: string) =>
+          JSON.parse(
+            Buffer.from(
+              decodeURIComponent(cookie.split('=')[1]).split('.')[1],
+              'base64url',
+            ).toString(),
+          ).jti;
+
+        const res = await request(app.getHttpServer())
+          .post('/auth/verify-email')
+          .set('Cookie', `${accessTokenCookie}; ${refreshTokenCookie}`)
+          .send({ verificationToken: verificationTokenInUrl });
+
+        expect(res.status).toBe(200);
+        const newRefreshCookie = setCookieParser
+          .parse(res.header['set-cookie'])
+          .find((cookie) => cookie.name === 'refreshToken');
+        expect(sessionIdOf(`refreshToken=${newRefreshCookie.value}`)).toBe(
+          sessionIdOf(refreshTokenCookie),
+        );
+      });
       afterEach(async () => {
         await conn
           .getRepository(User)
