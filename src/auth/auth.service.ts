@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { LessThan, Repository } from 'typeorm';
 import { User } from '../user/user.entity';
 import { LoginDto } from './dtos/login.dto';
 import {
@@ -30,6 +30,7 @@ import { Interest } from '../interest/interest.entity';
 import { EntityMapperService } from '../utils/serialization/entity-mapper.service';
 import { UserAffiliation } from '../user-affiliation/user-affiliation.entity';
 import { Response } from 'express';
+import { RevokedSession } from './revoked-session.entity';
 import {
   emailQueueProcessor,
   emailVerificationEmailJob,
@@ -41,6 +42,8 @@ export class AuthService {
   constructor(
     @InjectRepository(User)
     private readonly userRepo: Repository<User>,
+    @InjectRepository(RevokedSession)
+    private readonly revokedSessionRepo: Repository<RevokedSession>,
     private readonly tokenService: TokenService,
     @InjectQueue(emailQueueProcessor)
     private readonly emailQueue: Queue,
@@ -296,15 +299,36 @@ export class AuthService {
     return this.entityMapper.mapValue(ProfileOutputDto, user);
   }
 
-  async logout(currentUser: CurrentUserWithoutTokens, response: Response) {
+  async logout(
+    currentUser: CurrentUserWithoutTokens,
+    response: Response,
+    refreshToken?: string,
+  ) {
     this.logger.debug('Logging out user', currentUser);
     const user = await this.userRepo.findOne({
       where: { id: currentUser.id },
     });
     if (!user) throw new NotFound('Usuario no encontrado');
-    // Remove refreshUserSecret from user in db and then cookies from client side
-    user.refreshUserSecret = uuid();
-    await this.userRepo.save(user);
+    // End only this session: revoke the id of its refresh token, then clear the cookies
+    const refreshResult = refreshToken
+      ? this.tokenService.checkRefreshToken(
+          refreshToken,
+          user.refreshUserSecret,
+        )
+      : undefined;
+    if (refreshResult?.isValid) {
+      if (refreshResult.sessionId) {
+        await this.revokedSessionRepo.save({
+          sessionId: refreshResult.sessionId,
+          expiresAt: refreshResult.expiresAt,
+        });
+      } else {
+        // Token issued before sessions had ids: the only way to end it is the user secret
+        user.refreshUserSecret = uuid();
+        await this.userRepo.save(user);
+      }
+    }
+    await this.revokedSessionRepo.delete({ expiresAt: LessThan(new Date()) });
     this.tokenService.clearTokenCookies(response);
     return response.json(
       this.entityMapper.mapValue(CurrentUserWithoutTokens, currentUser),

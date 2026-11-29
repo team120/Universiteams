@@ -13,11 +13,12 @@ import { TokenExpirationTimes } from '../utils/token-expiration/token-expiration
 import { BullModule } from '@nestjs/bull';
 import { Interest } from '../interest/interest.entity';
 import { UserAffiliation } from '../user-affiliation/user-affiliation.entity';
+import { RevokedSession } from './revoked-session.entity';
 import { emailQueueProcessor } from '../email/email.processor';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([User, Interest, UserAffiliation]),
+    TypeOrmModule.forFeature([User, Interest, UserAffiliation, RevokedSession]),
     SerializationModule,
     ConfigModule,
     EmailModule,
@@ -41,7 +42,7 @@ import { emailQueueProcessor } from '../email/email.processor';
     },
   ],
   exports: [
-    TypeOrmModule.forFeature([User]),
+    TypeOrmModule.forFeature([User, RevokedSession]),
     SerializationModule,
     ConfigModule,
     IsAuthService,
