@@ -114,7 +114,7 @@ export class ProjectController {
   async enroll(
     @Req() request: RequestWithUser,
     @Param('id', ParseIntPipe) id: number,
-    @Body() enrollmentRequest: EnrollmentRequestDto,
+    @Body(AppValidationPipe) enrollmentRequest: EnrollmentRequestDto,
   ) {
     await this.projectService.requestEnroll(
       id,
@@ -129,7 +129,7 @@ export class ProjectController {
   async updateEnrollRequest(
     @Req() request: RequestWithUser,
     @Param('id', ParseIntPipe) id: number,
-    @Body() enrollmentRequest: EnrollmentRequestDto,
+    @Body(AppValidationPipe) enrollmentRequest: EnrollmentRequestDto,
   ) {
     await this.projectService.updateEnrollRequest(
       id,
@@ -190,7 +190,7 @@ export class ProjectController {
     @Req() request: RequestWithUser,
     @Param('id', ParseIntPipe) id: number,
     @Param('userId', ParseIntPipe) userId: number,
-    @Body() enrollRequestAdminDto: EnrollmentRequestDto,
+    @Body(AppValidationPipe) enrollRequestAdminDto: EnrollmentRequestDto,
   ) {
     await this.projectService.manageEnrollRequest(
       id,
@@ -208,7 +208,7 @@ export class ProjectController {
     @Req() request: RequestWithUser,
     @Param('id', ParseIntPipe) id: number,
     @Param('userId', ParseIntPipe) userId: number,
-    @Body() enrollRequestAdminDto: EnrollmentRequestDto,
+    @Body(AppValidationPipe) enrollRequestAdminDto: EnrollmentRequestDto,
   ) {
     await this.projectService.manageEnrollRequest(
       id,
@@ -225,7 +225,7 @@ export class ProjectController {
   async acceptEnrollInvitation(
     @Req() request: RequestWithUser,
     @Param('id', ParseIntPipe) id: number,
-    @Body() invitationAnswer: EnrollmentRequestDto,
+    @Body(AppValidationPipe) invitationAnswer: EnrollmentRequestDto,
   ) {
     await this.projectService.manageEnrollInvitation(
       id,
@@ -241,7 +241,7 @@ export class ProjectController {
   async declineEnrollInvitation(
     @Req() request: RequestWithUser,
     @Param('id', ParseIntPipe) id: number,
-    @Body() invitationAnswer: EnrollmentRequestDto,
+    @Body(AppValidationPipe) invitationAnswer: EnrollmentRequestDto,
   ) {
     await this.projectService.manageEnrollInvitation(
       id,
@@ -268,7 +268,7 @@ export class ProjectController {
     @Req() request: RequestWithUser,
     @Param('id', ParseIntPipe) id: number,
     @Param('userId', ParseIntPipe) userId: number,
-    @Body() invitation: EnrollmentRequestDto,
+    @Body(AppValidationPipe) invitation: EnrollmentRequestDto,
   ) {
     await this.projectService.createEnrollInvitation(
       id,
@@ -285,7 +285,7 @@ export class ProjectController {
     @Req() request: RequestWithUser,
     @Param('id', ParseIntPipe) id: number,
     @Param('userId', ParseIntPipe) userId: number,
-    @Body() invitation: EnrollmentRequestDto,
+    @Body(AppValidationPipe) invitation: EnrollmentRequestDto,
   ) {
     await this.projectService.updateEnrollInvitation(
       id,
@@ -317,7 +317,7 @@ export class ProjectController {
     @Req() request: RequestWithUser,
     @Param('id', ParseIntPipe) id: number,
     @Param('userId', ParseIntPipe) userId: number,
-    @Body() enrollRequestAdminDto: EnrollmentRequestDto,
+    @Body(AppValidationPipe) enrollRequestAdminDto: EnrollmentRequestDto,
   ) {
     await this.projectService.kickUser(
       id,
