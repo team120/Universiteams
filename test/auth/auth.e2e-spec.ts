@@ -195,6 +195,40 @@ describe('auth', () => {
         expect(cookie?.expires?.getTime()).toBeLessThanOrEqual(Date.now());
       }
     });
+
+    describe('when the user has another open session', () => {
+      const login = async () => {
+        const res = await request(app.getHttpServer())
+          .post('/auth/login')
+          .send({ email: 'user1@example.com', password: 'Password_1' });
+        expect(res.status).toBe(200);
+        return res.header['set-cookie'] as string[];
+      };
+
+      it('should end only the session that logged out', async () => {
+        const sessionA = await login();
+        const sessionB = await login();
+
+        const logoutRes = await request(app.getHttpServer())
+          .post('/auth/logout')
+          .set('Cookie', sessionA);
+        expect(logoutRes.status).toBe(200);
+
+        // Session B has only its refresh token, as once its access token expired
+        const meB = await request(app.getHttpServer())
+          .get('/auth/me')
+          .set('Cookie', sessionB[1]);
+        expect(meB.status).toBe(200);
+        expect(meB.body).toMatchObject({ id: 1, email: 'user1@example.com' });
+
+        // Session A's refresh token no longer renews anything
+        const meA = await request(app.getHttpServer())
+          .get('/auth/me')
+          .set('Cookie', sessionA[1]);
+        expect(meA.status).toBe(401);
+        expect(meA.body.message).toBe('No autorizado');
+      });
+    });
   });
 
   describe('me', () => {
@@ -665,6 +699,34 @@ describe('auth', () => {
           .getRepository(User)
           .findOne({ where: { id: notVerifiedUser.id } });
         expect(user.isEmailVerified).toBe(true);
+      });
+      it('should keep the session id of the refresh token', async () => {
+        const verificationEmailTokenService = app.get(
+          VerificationMessagesService,
+        );
+        const verificationTokenInUrl = await verificationEmailTokenService
+          .generateVerifyEmailUrl(notVerifiedUser)
+          .then((url) => url.split('token=')[1]);
+        const sessionIdOf = (cookie: string) =>
+          JSON.parse(
+            Buffer.from(
+              decodeURIComponent(cookie.split('=')[1]).split('.')[1],
+              'base64url',
+            ).toString(),
+          ).jti;
+
+        const res = await request(app.getHttpServer())
+          .post('/auth/verify-email')
+          .set('Cookie', `${accessTokenCookie}; ${refreshTokenCookie}`)
+          .send({ verificationToken: verificationTokenInUrl });
+
+        expect(res.status).toBe(200);
+        const newRefreshCookie = setCookieParser
+          .parse(res.header['set-cookie'])
+          .find((cookie) => cookie.name === 'refreshToken');
+        expect(sessionIdOf(`refreshToken=${newRefreshCookie.value}`)).toBe(
+          sessionIdOf(refreshTokenCookie),
+        );
       });
       afterEach(async () => {
         await conn

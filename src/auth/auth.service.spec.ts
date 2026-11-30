@@ -1,3 +1,4 @@
+import { Response } from 'express';
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { getQueueToken } from '@nestjs/bull';
@@ -6,6 +7,8 @@ import { PinoLogger } from 'nestjs-pino';
 import { AuthService } from './auth.service';
 import { User, UserSystemRole } from '../user/user.entity';
 import { TokenService } from './token.service';
+import { TokenExpirationTimes } from '../utils/token-expiration/token-expiration-times';
+import { RevokedSession } from './revoked-session.entity';
 import { VerificationMessagesService } from '../email/verification-messages.service';
 import { EntityMapperService } from '../utils/serialization/entity-mapper.service';
 import { emailQueueProcessor } from '../email/email.processor';
@@ -17,6 +20,11 @@ describe('Auth service', () => {
     findOne: jest.fn(),
     save: jest.fn(),
   };
+  const revokedSessionRepo = { upsert: jest.fn(), delete: jest.fn() };
+  const tokenService = {
+    checkRefreshToken: jest.fn(),
+    clearTokenCookies: jest.fn(),
+  };
   const verificationMessagesService = {
     checkVerificationEmailToken: jest.fn(),
   };
@@ -27,7 +35,17 @@ describe('Auth service', () => {
       providers: [
         AuthService,
         { provide: getRepositoryToken(User), useValue: userRepo },
-        { provide: TokenService, useValue: {} },
+        {
+          provide: getRepositoryToken(RevokedSession),
+          useValue: revokedSessionRepo,
+        },
+        { provide: TokenService, useValue: tokenService },
+        {
+          provide: TokenExpirationTimes,
+          useValue: new TokenExpirationTimes({
+            refreshToken: { value: 7, dimension: 'days' },
+          }),
+        },
         { provide: getQueueToken(emailQueueProcessor), useValue: {} },
         { provide: ConfigService, useValue: {} },
         {
@@ -38,7 +56,10 @@ describe('Auth service', () => {
           provide: PinoLogger,
           useValue: { setContext: jest.fn(), debug: jest.fn() },
         },
-        { provide: EntityMapperService, useValue: {} },
+        {
+          provide: EntityMapperService,
+          useValue: { mapValue: (_: unknown, value: unknown) => value },
+        },
       ],
     }).compile();
 
@@ -67,6 +88,63 @@ describe('Auth service', () => {
         ).not.toHaveBeenCalled();
         expect(userRepo.save).not.toHaveBeenCalled();
       });
+    });
+  });
+
+  describe('logout', () => {
+    const currentUser = {
+      id: 1,
+      user: 'Juan Rizzo',
+      email: 'user1@example.com',
+      isEmailVerified: true,
+      systemRole: UserSystemRole.USER,
+    };
+    const response = { json: jest.fn() } as unknown as Response;
+
+    beforeEach(() => {
+      userRepo.findOne.mockResolvedValue({
+        id: 1,
+        refreshUserSecret: 'secret',
+      });
+    });
+
+    it('should revoke only the session of the refresh token', async () => {
+      tokenService.checkRefreshToken.mockReturnValue({
+        isValid: true,
+        sessionId: 'session-a',
+      });
+
+      const before = Date.now();
+      await service.logout(currentUser, response, 'refresh');
+
+      expect(revokedSessionRepo.upsert).toHaveBeenCalledWith(
+        { sessionId: 'session-a', expiresAt: expect.any(Date) },
+        ['sessionId'],
+      );
+      // A renewed token of the session can outlive the presented one
+      const stored = revokedSessionRepo.upsert.mock.calls[0][0].expiresAt;
+      expect(stored.getTime()).toBeGreaterThanOrEqual(
+        before + 7 * 24 * 60 * 60 * 1000,
+      );
+      expect(userRepo.save).not.toHaveBeenCalled();
+      expect(tokenService.clearTokenCookies).toHaveBeenCalledWith(response);
+    });
+
+    it('should only clear the cookies when there is no refresh token', async () => {
+      await service.logout(currentUser, response);
+
+      expect(revokedSessionRepo.upsert).not.toHaveBeenCalled();
+      expect(userRepo.save).not.toHaveBeenCalled();
+      expect(tokenService.clearTokenCookies).toHaveBeenCalledWith(response);
+    });
+
+    it('should rotate the user secret for a legacy refresh token without session id', async () => {
+      tokenService.checkRefreshToken.mockReturnValue({ isValid: true });
+
+      await service.logout(currentUser, response, 'refresh');
+
+      expect(revokedSessionRepo.upsert).not.toHaveBeenCalled();
+      expect(userRepo.save).toHaveBeenCalledTimes(1);
     });
   });
 });

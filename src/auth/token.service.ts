@@ -8,6 +8,7 @@ import { EntityMapperService } from '../utils/serialization/entity-mapper.servic
 import { Response } from 'express';
 import { add } from 'date-fns';
 import { Injectable } from '@nestjs/common';
+import { v4 as uuid } from 'uuid';
 import { Unauthorized } from '../utils/exceptions/exceptions';
 import { PinoLogger } from 'nestjs-pino';
 import {
@@ -33,7 +34,8 @@ export class TokenService {
     );
   }
 
-  generateTokens(user: User) {
+  // Every login starts a session; renewals keep its id so logout can end just that one
+  generateTokens(user: User, sessionId: string = uuid()) {
     const tokenPayload: GeneralTokenPayload = {
       id: user.id,
       user: `${user.firstName} ${user.lastName}`,
@@ -60,6 +62,7 @@ export class TokenService {
           expiresIn: this.tokenExpirationTimes.getTokenExpirationShortVersion(
             AcceptedTokens.RefreshToken,
           ),
+          jwtid: sessionId,
         },
       )}`,
     });
@@ -111,16 +114,18 @@ export class TokenService {
   ): {
     isValid: boolean;
     errorMessage?: string;
+    sessionId?: string;
   } {
     try {
-      jwt.verify(
+      const payload = jwt.verify(
         refreshToken,
         this.configService.get(SecretsVaultKeys.REFRESH_TOKEN) +
           refreshUserSecret,
-      );
+      ) as jwt.JwtPayload;
 
       return {
         isValid: true,
+        sessionId: payload.jti,
       };
     } catch (err) {
       this.logger.error(err);

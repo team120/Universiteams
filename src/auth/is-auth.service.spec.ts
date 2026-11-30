@@ -8,6 +8,7 @@ import { EntityMapperService } from '../utils/serialization/entity-mapper.servic
 import { GeneralTokenDecoded } from './dtos/token';
 import { IsAuthService } from './is-auth.service';
 import { TokenService } from './token.service';
+import { RevokedSession } from './revoked-session.entity';
 
 describe('IsAuthService', () => {
   const claims = { id: 1, iat: 100, exp: 1000 } as GeneralTokenDecoded;
@@ -15,6 +16,7 @@ describe('IsAuthService', () => {
   const user = { id: 1, refreshUserSecret: 'secret' } as User;
 
   let findOne: jest.Mock;
+  let revokedCount: jest.Mock;
   let tokenService: jest.Mocked<
     Pick<
       TokenService,
@@ -42,6 +44,9 @@ describe('IsAuthService', () => {
       {
         findOne: (findOne = jest.fn().mockResolvedValue(user)),
       } as unknown as Repository<User>,
+      {
+        count: (revokedCount = jest.fn().mockResolvedValue(0)),
+      } as unknown as Repository<RevokedSession>,
       tokenService as unknown as TokenService,
       {
         mapValue: (_: unknown, value: unknown) => value,
@@ -102,6 +107,10 @@ describe('IsAuthService', () => {
           'refresh',
           'secret',
         );
+        expect(tokenService.generateTokens).toHaveBeenCalledWith(
+          user,
+          undefined,
+        );
         expect(tokenService.appendTokenCookies).toHaveBeenCalledWith(
           response,
           newTokens,
@@ -109,6 +118,35 @@ describe('IsAuthService', () => {
         expect(tokenService.decodeToken).toHaveBeenLastCalledWith('new-access');
         expect(result).toBe(newClaims);
         expect(request.currentUser).toBeDefined();
+      });
+    });
+
+    describe('when the session of the refresh token was revoked by a logout', () => {
+      it('should throw unauthorized without renewing the tokens', async () => {
+        tokenService.checkAccessToken.mockReturnValue({
+          isValid: false,
+          decodedToken: claims,
+        });
+        tokenService.decodeToken.mockReturnValue(claims);
+        tokenService.checkRefreshToken.mockReturnValue({
+          isValid: true,
+          sessionId: 'session-a',
+        });
+        revokedCount.mockResolvedValue(1);
+
+        await expect(
+          service.getCurrentUserClaims(
+            requestWith({
+              accessToken: 'Bearer access',
+              refreshToken: 'Bearer refresh',
+            }),
+            response,
+          ),
+        ).rejects.toBeInstanceOf(Unauthorized);
+        expect(revokedCount).toHaveBeenCalledWith({
+          where: { sessionId: 'session-a' },
+        });
+        expect(tokenService.appendTokenCookies).not.toHaveBeenCalled();
       });
     });
 

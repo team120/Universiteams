@@ -103,6 +103,16 @@ describe('Token service', () => {
         expect(result.isValid).toBe(true);
         expect(result.errorMessage).not.toBeDefined();
       });
+      it('should return the session id of the token', () => {
+        const secret = 'hjqehJeqeoQKLJWnsnal';
+        const token = jwt.sign(
+          { id: 1 },
+          config.get(SecretsVaultKeys.REFRESH_TOKEN) + secret,
+          { expiresIn: '10m', jwtid: 'session-a' },
+        );
+        const result = service.checkRefreshToken(token, secret);
+        expect(result.sessionId).toBe('session-a');
+      });
     });
     describe('when refresh token is expired', () => {
       it('should return isValid: false and an error message', () => {

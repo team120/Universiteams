@@ -14,12 +14,15 @@ import {
 } from './dtos/current-user.dto';
 import { PinoLogger } from 'nestjs-pino';
 import { GeneralTokenDecoded } from './dtos/token';
+import { RevokedSession } from './revoked-session.entity';
 
 @Injectable()
 export class IsAuthService {
   constructor(
     @InjectRepository(User)
     private readonly userRepo: Repository<User>,
+    @InjectRepository(RevokedSession)
+    private readonly revokedSessionRepo: Repository<RevokedSession>,
     private readonly tokenService: TokenService,
     private readonly entityMapper: EntityMapperService,
     private readonly logger: PinoLogger,
@@ -155,7 +158,18 @@ export class IsAuthService {
     if (!refreshTokenValidationResult.isValid)
       throw new Unauthorized(refreshTokenValidationResult.errorMessage);
 
-    const currentUser = this.tokenService.generateTokens(user);
+    if (
+      refreshTokenValidationResult.sessionId &&
+      (await this.revokedSessionRepo.count({
+        where: { sessionId: refreshTokenValidationResult.sessionId },
+      })) > 0
+    )
+      throw new Unauthorized('El refresh token no es válido');
+
+    const currentUser = this.tokenService.generateTokens(
+      user,
+      refreshTokenValidationResult.sessionId,
+    );
     this.tokenService.appendTokenCookies(response, currentUser);
 
     request.currentUser = this.entityMapper.mapValue(
