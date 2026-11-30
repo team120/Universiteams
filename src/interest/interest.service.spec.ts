@@ -10,6 +10,8 @@ describe('InterestService', () => {
   let service: InterestService;
   const interestRepositoryMock = {
     find: jest.fn(),
+    findOne: jest.fn(),
+    manager: { transaction: jest.fn() },
   };
 
   beforeEach(async () => {
@@ -33,6 +35,8 @@ describe('InterestService', () => {
 
   afterEach(() => {
     interestRepositoryMock.find.mockReset();
+    interestRepositoryMock.findOne.mockReset();
+    interestRepositoryMock.manager.transaction.mockReset();
   });
 
   it('should be defined', () => {
@@ -61,6 +65,22 @@ describe('InterestService', () => {
         expect(interestRepositoryMock.find).toHaveBeenCalledTimes(1);
         expect.assertions(3);
       });
+    });
+  });
+
+  describe('delete method', () => {
+    it('should remove project and user links before deleting the interest', async () => {
+      const manager = { query: jest.fn(), delete: jest.fn() };
+      interestRepositoryMock.findOne.mockResolvedValue({ id: 5 });
+      interestRepositoryMock.manager.transaction.mockImplementation((cb) =>
+        cb(manager),
+      );
+      await service.delete(5);
+      const queries = manager.query.mock.calls.map((c) => c[0]);
+      expect(queries).toHaveLength(2);
+      expect(queries[0]).toContain('project_interest');
+      expect(queries[1]).toContain('user_interest');
+      expect(manager.delete).toHaveBeenCalledWith(Interest, 5);
     });
   });
 });

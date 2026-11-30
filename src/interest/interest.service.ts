@@ -49,9 +49,20 @@ export class InterestService {
         throw new DbException(err.message, err.stack);
       });
     if (!interest) throw new NotFound('Interés no encontrado');
-    await this.interestRepository.delete(interestId).catch((err: Error) => {
-      throw new DbException(err.message, err.stack);
-    });
+    // Links to projects (including deleted ones) and users must go first,
+    // otherwise the foreign keys make the delete fail.
+    await this.interestRepository.manager
+      .transaction(async (manager) => {
+        for (const table of ['project_interest', 'user_interest']) {
+          await manager.query(`DELETE FROM ${table} WHERE "interestId" = $1`, [
+            interestId,
+          ]);
+        }
+        await manager.delete(Interest, interestId);
+      })
+      .catch((err: Error) => {
+        throw new DbException(err.message, err.stack);
+      });
     this.logger.debug(`Interest #${interest.id} successfully deleted`);
   }
 
