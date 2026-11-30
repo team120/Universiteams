@@ -64,7 +64,11 @@ describe('Project posts (e2e)', () => {
       author: { id: authorId },
     });
 
-  const enroll = (userId: number, requestState: RequestState, role?: ProjectRole) =>
+  const enroll = (
+    userId: number,
+    requestState: RequestState,
+    role?: ProjectRole,
+  ) =>
     conn.getRepository(Enrollment).save({
       project: { id: projectId },
       user: { id: userId },
@@ -138,7 +142,10 @@ describe('Project posts (e2e)', () => {
 
       expect(res.status).toBe(201);
       expect(res.body.author).toEqual(
-        expect.objectContaining({ id: leaderId, projectRole: ProjectRole.Leader }),
+        expect.objectContaining({
+          id: leaderId,
+          projectRole: ProjectRole.Leader,
+        }),
       );
     });
 
@@ -312,9 +319,7 @@ describe('Project posts (e2e)', () => {
       const res = await listPosts('?limit=51');
 
       expect(res.status).toBe(400);
-      expect(res.body.message).toContain(
-        'limit must not be greater than 50',
-      );
+      expect(res.body.message).toContain('limit must not be greater than 50');
     });
 
     it("AC5: only the project's own posts are listed", async () => {
@@ -324,9 +329,9 @@ describe('Project posts (e2e)', () => {
       const res = await listPosts();
 
       expect(res.body.postCount).toBe(before);
-      expect(
-        res.body.posts.map((post: Post) => post.body),
-      ).not.toContain('Post de otro proyecto');
+      expect(res.body.posts.map((post: Post) => post.body)).not.toContain(
+        'Post de otro proyecto',
+      );
     });
 
     it('AC6: a project that does not exist gets 404', async () => {
@@ -367,7 +372,9 @@ describe('Project posts (e2e)', () => {
       const res = await deletePost(cookie, post.id);
 
       expect(res.status).toBe(200);
-      expect(await conn.getRepository(Post).findOneBy({ id: post.id })).toBeNull();
+      expect(
+        await conn.getRepository(Post).findOneBy({ id: post.id }),
+      ).toBeNull();
     });
 
     it("AC8: an admin deletes another member's post", async () => {
@@ -378,7 +385,9 @@ describe('Project posts (e2e)', () => {
       const res = await deletePost(cookie, post.id);
 
       expect(res.status).toBe(200);
-      expect(await conn.getRepository(Post).findOneBy({ id: post.id })).toBeNull();
+      expect(
+        await conn.getRepository(Post).findOneBy({ id: post.id }),
+      ).toBeNull();
     });
 
     it("AC8: a member who isn't the author gets 403 and the post stays", async () => {
@@ -389,7 +398,9 @@ describe('Project posts (e2e)', () => {
 
       expect(res.status).toBe(403);
       expect(res.body.message).toBe('Acceso denegado');
-      expect(await conn.getRepository(Post).findOneBy({ id: post.id })).not.toBeNull();
+      expect(
+        await conn.getRepository(Post).findOneBy({ id: post.id }),
+      ).not.toBeNull();
     });
 
     it('AC8: a non-member gets 403 and the post stays', async () => {
@@ -399,7 +410,9 @@ describe('Project posts (e2e)', () => {
       const res = await deletePost(cookie, post.id);
 
       expect(res.status).toBe(403);
-      expect(await conn.getRepository(Post).findOneBy({ id: post.id })).not.toBeNull();
+      expect(
+        await conn.getRepository(Post).findOneBy({ id: post.id }),
+      ).not.toBeNull();
     });
 
     it('AC8: a kicked admin gets 403 and the post stays', async () => {
@@ -410,7 +423,9 @@ describe('Project posts (e2e)', () => {
       const res = await deletePost(cookie, post.id);
 
       expect(res.status).toBe(403);
-      expect(await conn.getRepository(Post).findOneBy({ id: post.id })).not.toBeNull();
+      expect(
+        await conn.getRepository(Post).findOneBy({ id: post.id }),
+      ).not.toBeNull();
     });
 
     it('AC8: no session gets 401 and the post stays', async () => {
@@ -421,7 +436,9 @@ describe('Project posts (e2e)', () => {
       );
 
       expect(res.status).toBe(401);
-      expect(await conn.getRepository(Post).findOneBy({ id: post.id })).not.toBeNull();
+      expect(
+        await conn.getRepository(Post).findOneBy({ id: post.id }),
+      ).not.toBeNull();
     });
 
     it('AC9: a post that does not exist gets 404', async () => {
@@ -434,14 +451,20 @@ describe('Project posts (e2e)', () => {
     });
 
     it('AC9: a post of another project gets 404 and stays', async () => {
-      const post = await insertPost(memberId, 'En otro proyecto', otherProjectId);
+      const post = await insertPost(
+        memberId,
+        'En otro proyecto',
+        otherProjectId,
+      );
       const cookie = await login(leader);
 
       const res = await deletePost(cookie, post.id);
 
       expect(res.status).toBe(404);
       expect(res.body.message).toBe(postNotFoundMessage);
-      expect(await conn.getRepository(Post).findOneBy({ id: post.id })).not.toBeNull();
+      expect(
+        await conn.getRepository(Post).findOneBy({ id: post.id }),
+      ).not.toBeNull();
     });
   });
 

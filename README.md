@@ -16,6 +16,10 @@ A user joins a project in one of two ways. Both end with an accepted enrollment,
 
 Only admins and leaders whose enrollment is accepted can manage requests and invitations. A logged-in user without the role a project action needs (managing requests, invitations and members, or updating or deleting the project) gets `403` (`Acceso denegado`); a request without a valid session gets `401` (`No autorizado`). Every route, with its body and responses, is in Swagger at http://api.localhost/docs.
 
+## Posts
+
+Members (users with an accepted enrollment, any role) post plain-text updates in their project with `POST /projects/:id/posts` (`body`: 1 to 5,000 characters after trimming, line breaks kept). Anyone, logged in or not, lists them newest first with `GET /projects/:id/posts` (`offset`, and `limit` from 1 to 50, 10 by default), which returns `{ posts, postCount }`. Each post carries its author and the author's current `projectRole` (`null` once they're no longer a member). The author deletes their own post, and the project's leader and admins delete any, with `DELETE /projects/:id/posts/:postId`; anyone else logged in gets `403`. A soft-deleted project keeps its posts, but its post routes answer `404` like the project itself.
+
 ## Prerequisites
 
 ### Make
