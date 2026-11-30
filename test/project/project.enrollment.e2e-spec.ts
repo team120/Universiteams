@@ -112,6 +112,16 @@ describe('Project enrollments (e2e)', () => {
       });
     });
 
+    describe('when the message contains HTML', () => {
+      it('should store the message sanitized', async () => {
+        const res = await requestEnroll('Hola <script>alert(1)</script>mundo');
+        expect(res.status).toBe(201);
+
+        const enrollment = await getOutsiderEnrollment();
+        expect(enrollment.requesterMessage).toBe('Hola mundo');
+      });
+    });
+
     describe('when the user already has a pending request', () => {
       it('should return Bad Request and keep a single request', async () => {
         await requestEnroll();
@@ -323,6 +333,42 @@ describe('Project enrollments (e2e)', () => {
       .set('Cookie', await login(leader))
       .send({});
   };
+
+  describe('Message sanitization', () => {
+    const dirty = 'Hola <script>alert(1)</script>mundo';
+
+    it('should sanitize the admin message of an approval', async () => {
+      await requestEnrollAsOutsider();
+      const res = await request(app.getHttpServer())
+        .put(`/projects/${projectId}/enroll-requests/${outsiderId}/approve`)
+        .set('Cookie', await login(leader))
+        .send({ message: dirty });
+      expect(res.status).toBe(200);
+
+      const enrollment = await getOutsiderEnrollment();
+      expect(enrollment.adminMessage).toBe('Hola mundo');
+    });
+
+    it('should sanitize the message of an invitation', async () => {
+      const res = await invite(await login(leader), dirty);
+      expect(res.status).toBe(201);
+
+      const enrollment = await getOutsiderEnrollment();
+      expect(enrollment.adminMessage).toBe('Hola mundo');
+    });
+
+    it('should sanitize the message of an unenrollment', async () => {
+      await enrollOutsiderAsMember();
+      const res = await request(app.getHttpServer())
+        .put(`/projects/${projectId}/enrollment/unenroll`)
+        .set('Cookie', await login(outsider))
+        .send({ message: dirty });
+      expect(res.status).toBe(200);
+
+      const enrollment = await getOutsiderEnrollment();
+      expect(enrollment.requesterMessage).toBe('Hola mundo');
+    });
+  });
 
   describe('Unenrollment and kick', () => {
     const unenroll = async () =>

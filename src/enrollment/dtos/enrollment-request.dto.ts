@@ -11,6 +11,10 @@ import * as sanitizeHtml from 'sanitize-html';
 export class EnrollmentRequestDto {
   @Expose()
   @IsOptional()
-  @Transform((params: TransformFnParams) => sanitizeHtml(params.value))
+  @Transform((params: TransformFnParams) =>
+    typeof params.value === 'string'
+      ? sanitizeHtml(params.value)
+      : params.value,
+  )
   message?: string;
 }
