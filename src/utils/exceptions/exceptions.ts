@@ -27,6 +27,14 @@ export class Unauthorized extends HttpException {
   }
 }
 
+// For an authenticated user who lacks the role an action needs
+export class Forbidden extends HttpException {
+  constructor(messageToLog?: string) {
+    super('Acceso denegado', HttpStatus.FORBIDDEN);
+    this.message = messageToLog;
+  }
+}
+
 export class BadRequest extends HttpException {
   constructor(validationMessage: string, messageToLog?: string) {
     super(validationMessage, HttpStatus.BAD_REQUEST);

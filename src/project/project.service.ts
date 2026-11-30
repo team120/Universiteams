@@ -7,8 +7,8 @@ import { Favorite } from '../favorite/favorite.entity';
 import {
   BadRequest,
   DbException,
+  Forbidden,
   NotFound,
-  Unauthorized,
 } from '../utils/exceptions/exceptions';
 import { EntityMapperService } from '../utils/serialization/entity-mapper.service';
 import {
@@ -80,7 +80,7 @@ const enrollmentChangedError = new BadRequest(
   'La inscripción fue modificada por otra operación, intenta nuevamente',
 );
 
-// Keeps validation errors (BadRequest, Unauthorized...) and wraps anything else
+// Keeps validation errors (BadRequest, Forbidden...) and wraps anything else
 const rethrowAsDbException = (err: Error): never => {
   if (err instanceof HttpException) throw err;
   throw new DbException(err.message, err.stack);
@@ -344,7 +344,7 @@ export class ProjectService {
     this.logger.debug('Delete a Project');
     // Verify user role: Only leader is allowed to delete the project
     if (!(await this.validateLeaderRoleInProject(currentUser.id, projectId))) {
-      throw new Unauthorized('Solo el lider del proyecto puede eliminarlo');
+      throw new Forbidden('Solo el lider del proyecto puede eliminarlo');
     }
 
     const project = await this.projectRepository.findOne({
@@ -371,7 +371,7 @@ export class ProjectService {
     if (!project) throw new NotFound(`Proyecto #${projectId} no encontrado`);
     // Verify user role: Only leader is allowed to update the project
     if (!(await this.validateLeaderRoleInProject(currentUser.id, projectId))) {
-      throw new Unauthorized(
+      throw new Forbidden(
         'Solo el lider del proyecto puede actualizar sus datos',
       );
     }
@@ -774,7 +774,7 @@ export class ProjectService {
 
     const isUserAdmin = await this.isUserAdmin(currentUser, projectId);
     if (!isUserAdmin) {
-      throw new Unauthorized(
+      throw new Forbidden(
         'No tienes autorización para obtener las solicitudes de inscripción de este proyecto',
       );
     }
@@ -824,7 +824,7 @@ export class ProjectService {
 
     const isUserAdmin = await this.isUserAdmin(currentUser, projectId);
     if (!isUserAdmin) {
-      throw new Unauthorized(
+      throw new Forbidden(
         'No tienes autorización para obtener las invitaciones de inscripción de este proyecto',
       );
     }
@@ -906,7 +906,7 @@ export class ProjectService {
 
     const isUserAdmin = await this.isUserAdmin(currentUser, projectId);
     if (!isUserAdmin) {
-      throw new Unauthorized(
+      throw new Forbidden(
         `No tienes autorización para ${
           action === 'approve' ? 'aprobar' : 'rechazar'
         } solicitudes de inscripción en este proyecto`,
@@ -972,7 +972,7 @@ export class ProjectService {
 
     const isUserAdmin = await this.isUserAdmin(currentUser, projectId);
     if (!isUserAdmin) {
-      throw new Unauthorized(
+      throw new Forbidden(
         'No tienes autorización para enviar invitaciones de inscripción a este proyecto',
       );
     }
@@ -1045,7 +1045,7 @@ export class ProjectService {
 
     const isUserAdmin = await this.isUserAdmin(currentUser, projectId);
     if (!isUserAdmin) {
-      throw new Unauthorized(
+      throw new Forbidden(
         'No tienes autorización para modificar invitaciones de inscripción a este proyecto',
       );
     }
@@ -1090,7 +1090,7 @@ export class ProjectService {
 
     const isUserAdmin = await this.isUserAdmin(currentUser, projectId);
     if (!isUserAdmin) {
-      throw new Unauthorized(
+      throw new Forbidden(
         'No tienes autorización para cancelar invitaciones de inscripción a este proyecto',
       );
     }
@@ -1189,7 +1189,7 @@ export class ProjectService {
 
     const isUserAdmin = await this.isUserAdmin(currentUser, projectId);
     if (!isUserAdmin) {
-      throw new Unauthorized(
+      throw new Forbidden(
         'No tienes autorización para expulsar a los usuarios de este proyecto',
       );
     }
@@ -1237,7 +1237,7 @@ export class ProjectService {
 
     const isUserAdmin = await this.isUserAdmin(currentUser, projectId);
     if (!isUserAdmin) {
-      throw new Unauthorized(
+      throw new Forbidden(
         'No tienes autorización para cambiar los roles a los usuarios en este proyecto',
       );
     }
