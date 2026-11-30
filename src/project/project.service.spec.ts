@@ -11,7 +11,7 @@ import {
   NotFound,
 } from '../utils/exceptions/exceptions';
 import { SerializationModule } from '../utils/serialization/serialization.module';
-import { Project } from './project.entity';
+import { Project, ProjectLanguage, ProjectType } from './project.entity';
 import { QueryCreator } from './project.query.creator';
 import { ProjectService } from './project.service';
 import {
@@ -24,7 +24,7 @@ import { ResearchDepartment } from '../research-department/department.entity';
 import { Interest } from '../interest/interest.entity';
 import { getQueueToken } from '@nestjs/bull';
 import { emailQueueProcessor } from '../email/email.processor';
-import { In, IsNull, Not } from 'typeorm';
+import { In, IsNull, Not, QueryFailedError } from 'typeorm';
 
 describe('ProjectService', () => {
   let service: ProjectService;
@@ -41,12 +41,32 @@ describe('ProjectService', () => {
     increment: jest.fn(),
     decrement: jest.fn(),
   };
+  // Transaction used by create: each entity gets its own repository mock
+  const createRepositoryMocks = new Map<unknown, Record<string, jest.Mock>>([
+    [User, { findOne: jest.fn() }],
+    [Project, { findOne: jest.fn(), save: jest.fn() }],
+    [ResearchDepartment, { findOne: jest.fn() }],
+    [Interest, { findOne: jest.fn() }],
+    [Enrollment, { save: jest.fn() }],
+  ]);
+  const queryRunnerMock = {
+    startTransaction: jest.fn(),
+    commitTransaction: jest.fn(),
+    rollbackTransaction: jest.fn(),
+    release: jest.fn(),
+    manager: {
+      getRepository: jest.fn((entity: unknown) =>
+        createRepositoryMocks.get(entity),
+      ),
+    },
+  };
   const projectRepositoryMock = {
     findOne: jest.fn(),
     manager: {
       transaction: jest.fn((work: (manager: unknown) => unknown) =>
         work(managerMock),
       ),
+      connection: { createQueryRunner: jest.fn(() => queryRunnerMock) },
     },
   };
   // isUserAdmin finds an admin enrollment through a query builder
@@ -146,6 +166,66 @@ describe('ProjectService', () => {
           );
         });
         expect.assertions(2);
+      });
+    });
+  });
+
+  describe('create', () => {
+    const createDto = {
+      name: 'Proyecto nuevo',
+      type: ProjectType.Informal,
+      language: ProjectLanguage.SPANISH,
+      interestsIds: [1],
+      researchDepartmentsIds: [1],
+    };
+    const uniqueViolationOn = (table: string) =>
+      new QueryFailedError('INSERT', [], { code: '23505', table } as never);
+
+    beforeEach(() => {
+      createRepositoryMocks.get(User).findOne.mockResolvedValue({ id: 1 });
+      // The name check passes: no project has the name yet
+      createRepositoryMocks.get(Project).findOne.mockResolvedValue(null);
+      createRepositoryMocks
+        .get(ResearchDepartment)
+        .findOne.mockResolvedValue({ id: 1 });
+      createRepositoryMocks.get(Interest).findOne.mockResolvedValue({ id: 1 });
+    });
+
+    afterEach(() => {
+      createRepositoryMocks.forEach((repository) =>
+        Object.values(repository).forEach((mock) => mock.mockReset()),
+      );
+    });
+
+    describe('when a concurrent create takes the name after the check', () => {
+      it('should throw the taken name BadRequest and roll back', async () => {
+        createRepositoryMocks
+          .get(Project)
+          .save.mockRejectedValue(uniqueViolationOn('project'));
+
+        await service.create(createDto, { id: 1 } as never).catch((error) => {
+          expect(error).toBeInstanceOf(BadRequest);
+          expect(error.response).toBe(
+            'Ya existe un proyecto con el mismo nombre, por favor elige otro nombre',
+          );
+        });
+        expect(queryRunnerMock.rollbackTransaction).toHaveBeenCalled();
+        expect.assertions(3);
+      });
+    });
+
+    describe('when a unique violation comes from another table', () => {
+      it('should throw a db exception', async () => {
+        createRepositoryMocks
+          .get(Project)
+          .save.mockRejectedValue(
+            uniqueViolationOn('project_interests_interest'),
+          );
+
+        await service.create(createDto, { id: 1 } as never).catch((error) => {
+          expect(error).toBeInstanceOf(DbException);
+        });
+        expect.assertions(1);
       });
     });
   });

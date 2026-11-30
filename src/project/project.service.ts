@@ -1,7 +1,14 @@
 import { HttpException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { PinoLogger } from 'nestjs-pino';
-import { EntityManager, In, IsNull, Not, Repository } from 'typeorm';
+import {
+  EntityManager,
+  In,
+  IsNull,
+  Not,
+  QueryFailedError,
+  Repository,
+} from 'typeorm';
 import { CurrentUserWithoutTokens } from '../auth/dtos/current-user.dto';
 import { Favorite } from '../favorite/favorite.entity';
 import {
@@ -9,6 +16,7 @@ import {
   DbException,
   Forbidden,
   NotFound,
+  POSTGRES_UNIQUE_VIOLATION_ERROR,
 } from '../utils/exceptions/exceptions';
 import { EntityMapperService } from '../utils/serialization/entity-mapper.service';
 import {
@@ -75,6 +83,15 @@ const enrolledUserRelations = [
   'user.userAffiliations.researchDepartment.facility',
   'user.userAffiliations.researchDepartment.facility.institution',
 ];
+
+// project.name is the only unique column of the project table
+const projectNameTakenMessage =
+  'Ya existe un proyecto con el mismo nombre, por favor elige otro nombre';
+
+const isProjectNameTaken = (err: Error): boolean =>
+  err instanceof QueryFailedError &&
+  err.driverError.code === POSTGRES_UNIQUE_VIOLATION_ERROR &&
+  err.driverError.table === 'project';
 
 const enrollmentChangedError = new BadRequest(
   'La inscripción fue modificada por otra operación, intenta nuevamente',
@@ -225,9 +242,7 @@ export class ProjectService {
           withDeleted: true,
         });
       if (existingProject) {
-        throw new BadRequest(
-          'Ya existe un proyecto con el mismo nombre, por favor elige otro nombre',
-        );
+        throw new BadRequest(projectNameTakenMessage);
       }
 
       // If given, validate research department(s)
@@ -310,6 +325,9 @@ export class ProjectService {
         .getRepository(Project)
         .save(newProject)
         .catch((err: Error) => {
+          // A concurrent create took the name after the check above
+          if (isProjectNameTaken(err))
+            throw new BadRequest(projectNameTakenMessage, err.message);
           throw new DbException(err.message, err.stack);
         });
 
