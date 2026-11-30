@@ -216,11 +216,13 @@ export class ProjectService {
       });
       if (!user) throw new NotFound(`Usuario no encontrado`);
 
-      // Validate if there is an existing project with the same name
+      // Validate if there is an existing project with the same name.
+      // Deleted projects keep their names reserved (unique column)
       const existingProject = await queryRunner.manager
         .getRepository(Project)
         .findOne({
           where: { name: createDto.name },
+          withDeleted: true,
         });
       if (existingProject) {
         throw new BadRequest(
@@ -331,7 +333,7 @@ export class ProjectService {
     } catch (error) {
       // Rollback the transaction if an error occurs
       await queryRunner.rollbackTransaction();
-      throw new DbException(error.message, error.stack);
+      rethrowAsDbException(error);
     } finally {
       await queryRunner.release();
     }
