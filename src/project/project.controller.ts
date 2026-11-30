@@ -164,7 +164,7 @@ export class ProjectController {
   async unenroll(
     @Req() request: RequestWithUser,
     @Param('id', ParseIntPipe) id: number,
-    @Body() unenrollOptions: UnenrollDto,
+    @Body(AppValidationPipe) unenrollOptions: UnenrollDto,
   ) {
     await this.projectService.unenroll(
       id,

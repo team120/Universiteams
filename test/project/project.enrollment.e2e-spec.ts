@@ -334,6 +334,42 @@ describe('Project enrollments (e2e)', () => {
       .send({});
   };
 
+  describe('Message sanitization', () => {
+    const dirty = 'Hola <script>alert(1)</script>mundo';
+
+    it('should sanitize the admin message of an approval', async () => {
+      await requestEnrollAsOutsider();
+      const res = await request(app.getHttpServer())
+        .put(`/projects/${projectId}/enroll-requests/${outsiderId}/approve`)
+        .set('Cookie', await login(leader))
+        .send({ message: dirty });
+      expect(res.status).toBe(200);
+
+      const enrollment = await getOutsiderEnrollment();
+      expect(enrollment.adminMessage).toBe('Hola mundo');
+    });
+
+    it('should sanitize the message of an invitation', async () => {
+      const res = await invite(await login(leader), dirty);
+      expect(res.status).toBe(201);
+
+      const enrollment = await getOutsiderEnrollment();
+      expect(enrollment.adminMessage).toBe('Hola mundo');
+    });
+
+    it('should sanitize the message of an unenrollment', async () => {
+      await enrollOutsiderAsMember();
+      const res = await request(app.getHttpServer())
+        .put(`/projects/${projectId}/enrollment/unenroll`)
+        .set('Cookie', await login(outsider))
+        .send({ message: dirty });
+      expect(res.status).toBe(200);
+
+      const enrollment = await getOutsiderEnrollment();
+      expect(enrollment.requesterMessage).toBe('Hola mundo');
+    });
+  });
+
   describe('Unenrollment and kick', () => {
     const unenroll = async () =>
       request(app.getHttpServer())
