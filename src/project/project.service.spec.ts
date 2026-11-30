@@ -1,3 +1,4 @@
+import { HttpStatus } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { PinoLogger } from 'nestjs-pino';
@@ -8,7 +9,6 @@ import {
   BadRequest,
   DbException,
   NotFound,
-  Unauthorized,
 } from '../utils/exceptions/exceptions';
 import { SerializationModule } from '../utils/serialization/serialization.module';
 import { Project } from './project.entity';
@@ -306,12 +306,12 @@ describe('ProjectService', () => {
     });
 
     describe('when the current user is not an admin', () => {
-      it('should throw Unauthorized and not look up the invitations', async () => {
+      it('should throw Forbidden and not look up the invitations', async () => {
         adminQueryBuilderMock.getOne.mockResolvedValue(null);
 
         await expect(
           service.getEnrollInvitations(1, currentUser),
-        ).rejects.toBeInstanceOf(Unauthorized);
+        ).rejects.toMatchObject({ status: HttpStatus.FORBIDDEN });
         expect(enrollmentRepositoryMock.find).not.toHaveBeenCalled();
       });
     });
@@ -389,12 +389,12 @@ describe('ProjectService', () => {
     });
 
     describe('when the current user is not an admin', () => {
-      it('should throw Unauthorized and not look up the enrollment', async () => {
+      it('should throw Forbidden and not look up the enrollment', async () => {
         adminQueryBuilderMock.getOne.mockResolvedValue(null);
 
         await expect(
           service.updateEnrollInvitation(1, 8, currentUser, {}),
-        ).rejects.toBeInstanceOf(Unauthorized);
+        ).rejects.toMatchObject({ status: HttpStatus.FORBIDDEN });
         expect(managerMock.findOne).not.toHaveBeenCalled();
       });
     });

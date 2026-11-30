@@ -186,10 +186,24 @@ describe('Project enrollments (e2e)', () => {
     });
 
     describe('when a non-admin lists the requests', () => {
-      it('should return Unauthorized', async () => {
+      it('should return Forbidden', async () => {
         const res = await request(app.getHttpServer())
           .get(`/projects/${projectId}/enroll-requests`)
           .set('Cookie', await login(member));
+
+        expect(res.status).toBe(403);
+        expect(res.body).toEqual({
+          statusCode: 403,
+          message: 'Acceso denegado',
+        });
+      });
+    });
+
+    describe('when there is no session', () => {
+      it('should return Unauthorized', async () => {
+        const res = await request(app.getHttpServer()).get(
+          `/projects/${projectId}/enroll-requests`,
+        );
 
         expect(res.status).toBe(401);
       });
@@ -243,7 +257,7 @@ describe('Project enrollments (e2e)', () => {
 
       it('should not let a non-admin approve it', async () => {
         const res = await manageRequest('approve', await login(member));
-        expect(res.status).toBe(401);
+        expect(res.status).toBe(403);
 
         const enrollment = await getOutsiderEnrollment();
         expect(enrollment.requestState).toBe(RequestState.Pending);
@@ -277,9 +291,9 @@ describe('Project enrollments (e2e)', () => {
         );
       });
 
-      it('should return Unauthorized to a non-admin', async () => {
+      it('should return Forbidden to a non-admin', async () => {
         const res = await manageRequest('approve', await login(member));
-        expect(res.status).toBe(401);
+        expect(res.status).toBe(403);
       });
     });
 
@@ -412,7 +426,7 @@ describe('Project enrollments (e2e)', () => {
 
       it('should not let a non-admin kick the user', async () => {
         const res = await kick(await login(member));
-        expect(res.status).toBe(401);
+        expect(res.status).toBe(403);
 
         const enrollment = await getOutsiderEnrollment();
         expect(enrollment.requestState).toBe(RequestState.Accepted);
@@ -458,7 +472,7 @@ describe('Project enrollments (e2e)', () => {
         await enrollOutsiderAsMember();
         const res = await changeRole(await login(member));
 
-        expect(res.status).toBe(401);
+        expect(res.status).toBe(403);
         const enrollment = await getOutsiderEnrollment();
         expect(enrollment.role).toBe(ProjectRole.Member);
       });
@@ -530,8 +544,19 @@ describe('Project enrollments (e2e)', () => {
     it('should not let a member delete the project', async () => {
       const res = await deleteProject(await login(member));
 
-      expect(res.status).toBe(401);
+      expect(res.status).toBe(403);
       expect(await getProject()).not.toBeNull();
+    });
+  });
+
+  describe('Project update', () => {
+    it('should not let a member update the project', async () => {
+      const res = await request(app.getHttpServer())
+        .put(`/projects/${projectId}`)
+        .set('Cookie', await login(member))
+        .send({ description: 'Cambiada por un miembro' });
+
+      expect(res.status).toBe(403);
     });
   });
 
@@ -550,7 +575,7 @@ describe('Project enrollments (e2e)', () => {
           .delete(`/projects/${projectId}`)
           .set('Cookie', await login(outsider));
 
-        expect(res.status).toBe(401);
+        expect(res.status).toBe(403);
         expect(await getProject()).not.toBeNull();
       },
     );
@@ -570,7 +595,7 @@ describe('Project enrollments (e2e)', () => {
           .set('Cookie', await login(outsider))
           .send({ message: 'Te invito al proyecto' });
 
-        expect(res.status).toBe(401);
+        expect(res.status).toBe(403);
         const invitation = await conn.getRepository(Enrollment).findOne({
           where: { project: { id: projectId }, user: { id: otherOutsiderId } },
         });
@@ -645,7 +670,7 @@ describe('Project enrollments (e2e)', () => {
           .get(`/projects/${projectId}/invitations`)
           .set('Cookie', await login(outsider));
 
-        expect(res.status).toBe(401);
+        expect(res.status).toBe(403);
       },
     );
 
@@ -853,10 +878,10 @@ describe('Project enrollments (e2e)', () => {
     });
 
     describe('when a non-admin invites', () => {
-      it('should return Unauthorized', async () => {
+      it('should return Forbidden', async () => {
         const res = await invite(await login(member));
 
-        expect(res.status).toBe(401);
+        expect(res.status).toBe(403);
         expect(await getOutsiderEnrollment()).toBeNull();
       });
     });
@@ -915,7 +940,7 @@ describe('Project enrollments (e2e)', () => {
           .delete(`/projects/${projectId}/invitations/${outsiderId}`)
           .set('Cookie', await login(member));
 
-        expect(res.status).toBe(401);
+        expect(res.status).toBe(403);
         expect(await getOutsiderEnrollment()).not.toBeNull();
       });
     });
@@ -1041,12 +1066,12 @@ describe('Project enrollments (e2e)', () => {
     });
 
     describe('when a non-admin lists the invitations', () => {
-      it('should return Unauthorized', async () => {
+      it('should return Forbidden', async () => {
         await invite(leaderCookie);
 
         const res = await listInvitations(await login(member));
 
-        expect(res.status).toBe(401);
+        expect(res.status).toBe(403);
       });
     });
   });
