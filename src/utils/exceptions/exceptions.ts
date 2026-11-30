@@ -1,6 +1,7 @@
 import { HttpException, HttpStatus } from '@nestjs/common';
 
 export const POSTGRES_FK_CONSTRAINT_ERROR = '23503';
+export const POSTGRES_UNIQUE_VIOLATION_ERROR = '23505';
 
 export class DbException extends HttpException {
   constructor(messageToLog?: string, stack?: string) {
