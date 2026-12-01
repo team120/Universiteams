@@ -33,7 +33,7 @@ describe('validateEnv', () => {
     const config = { ...fullEnv(), ACCESS_TOKEN_SECRET: '', EMAIL_USER: '  ' };
 
     expect(() => validateEnv(config)).toThrow(
-      /ACCESS_TOKEN_SECRET, EMAIL_USER/,
+      /EMAIL_USER, ACCESS_TOKEN_SECRET/,
     );
   });
 
