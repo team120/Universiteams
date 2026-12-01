@@ -68,7 +68,7 @@ import {
   EnrollmentRequestNotifyEmailData,
 } from '../email/dtos/enrollment-request-email-data.dto';
 
-const projectNotFoundError = new NotFound(
+export const projectNotFoundError = new NotFound(
   'El ID no coincide con ningún proyecto',
 );
 

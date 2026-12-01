@@ -7,6 +7,7 @@ import {
 import { Facility } from '../facility/facility.entity';
 import { Institution } from '../institution/institution.entity';
 import { Interest } from '../interest/interest.entity';
+import { Post } from '../post/post.entity';
 import { Project, ProjectType } from '../project/project.entity';
 import { ResearchDepartment } from '../research-department/department.entity';
 import {
@@ -28,6 +29,7 @@ export class Seed {
   private readonly enrollmentsRepo: Repository<Enrollment>;
   private readonly institutionRepo: Repository<Institution>;
   private readonly interestRepo: Repository<Interest>;
+  private readonly postRepo: Repository<Post>;
   private readonly projectRepo: Repository<Project>;
   private readonly researchDepartmentRepo: Repository<ResearchDepartment>;
   private readonly usersRepo: Repository<User>;
@@ -38,6 +40,7 @@ export class Seed {
     this.enrollmentsRepo = this.dataSource.getRepository(Enrollment);
     this.institutionRepo = this.dataSource.getRepository(Institution);
     this.interestRepo = this.dataSource.getRepository(Interest);
+    this.postRepo = this.dataSource.getRepository(Post);
     this.projectRepo = this.dataSource.getRepository(Project);
     this.researchDepartmentRepo =
       this.dataSource.getRepository(ResearchDepartment);
@@ -70,6 +73,9 @@ export class Seed {
       interests,
     );
     await this.projectRepo.save(Object.values(projects));
+
+    const posts = this.postsFactory(projects, users);
+    await this.postRepo.save(posts);
 
     await this.computeProjectsUserCount();
   }
@@ -354,6 +360,34 @@ export class Seed {
         verified: true,
       }),
     };
+  }
+
+  // Posts by project members, oldest first so their ids follow their dates
+  private postsFactory(
+    projects: ReturnType<typeof this.projectsFactory>,
+    users: Awaited<ReturnType<typeof this.usersFactory>>,
+  ) {
+    const project = projects.utnFrroIsiGeolocationIot;
+    return [
+      this.postRepo.create({
+        project,
+        author: users.villaCamila,
+        creationDate: new Date('2024-03-04T13:00:00Z'),
+        body: 'Bienvenidos al proyecto. Este primer cuatrimestre vamos a relevar los módulos de geoposicionamiento disponibles y elegir uno para el prototipo.',
+      }),
+      this.postRepo.create({
+        project,
+        author: users.rizzoJuan,
+        creationDate: new Date('2024-03-18T21:30:00Z'),
+        body: 'Comparé tres módulos GPS compatibles con Arduino.\nEl NEO-6M es el más barato y tiene buena documentación.\nSubo la tabla con las pruebas en la próxima reunión.',
+      }),
+      this.postRepo.create({
+        project,
+        author: users.villaCamila,
+        creationDate: new Date('2024-04-02T15:45:00Z'),
+        body: 'Vamos con el NEO-6M. El próximo paso es cifrar las posiciones antes de enviarlas al servidor: ¿alguien quiere investigar opciones livianas para el microcontrolador?',
+      }),
+    ];
   }
 
   private projectsFactory(
