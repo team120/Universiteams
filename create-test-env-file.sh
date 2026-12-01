@@ -12,6 +12,7 @@ fi
 FRONTEND_HOST="http://localhost:3000"
 
 touch $ENV_FILE
+echo FRONTEND_HOST="$FRONTEND_HOST" >> $ENV_FILE
 echo POSTGRES_HOST="postgrestest" >> $ENV_FILE
 echo POSTGRES_PORT=5432 >> $ENV_FILE
 echo POSTGRES_DB="postgrestest" >> $ENV_FILE
@@ -30,5 +31,5 @@ echo SENDGRID_API_KEY="SG.example" >> $ENV_FILE
 echo SENDINBLUE_API_KEY="example" >> $ENV_FILE
 echo SAME_SITE_POLICY="none" >> $ENV_FILE
 echo SECURE_COOKIE="true" >> $ENV_FILE
-echo SUPER_ADMIN_EMAIL="$SUPER_ADMIN_EMAIL" >> $ENV_FILE
-echo SUPER_ADMIN_PASSWORD="$SUPER_ADMIN_PASSWORD" >> $ENV_FILE
+echo SUPER_ADMIN_EMAIL="${SUPER_ADMIN_EMAIL:-admin@example.com}" >> $ENV_FILE
+echo SUPER_ADMIN_PASSWORD="${SUPER_ADMIN_PASSWORD:-admin_test_password}" >> $ENV_FILE

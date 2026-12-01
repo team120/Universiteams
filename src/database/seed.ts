@@ -17,6 +17,7 @@ import {
 } from '../user-affiliation/user-affiliation.entity';
 import { User, UserSystemRole } from '../user/user.entity';
 import { DataSource, Repository } from 'typeorm';
+import { requireEnv } from '../utils/env.validation';
 
 class NumUnitaryIncrease {
   constructor(private num: number) {}
@@ -1242,8 +1243,8 @@ export class Seed {
       }),
       universiteamsAdmin: this.usersRepo.create({
         id: userIdGen.next(),
-        email: process.env.SUPER_ADMIN_EMAIL,
-        password: await argon2.hash(process.env.SUPER_ADMIN_PASSWORD),
+        email: requireEnv('SUPER_ADMIN_EMAIL'),
+        password: await argon2.hash(requireEnv('SUPER_ADMIN_PASSWORD')),
         firstName: 'Universiteams',
         lastName: 'SuperAdmin',
         isEmailVerified: true,

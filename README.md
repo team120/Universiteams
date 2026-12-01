@@ -54,9 +54,11 @@ Create `docker.dev.env` once by copying the example and replacing the `change-me
 $ cp docker.dev.env.example docker.dev.env
 ```
 
+After pulling, check `docker.dev.env.example` for new variables and copy them into your `docker.dev.env`. The API exits at startup, naming every required variable that is missing or empty, so a stale file fails fast instead of crashing later.
+
 Placeholder values are enough to run the app locally; sending emails (verification, password reset) needs a real `SENDINBLUE_API_KEY`.
 
-Alternatively, `./create-env-file.sh ENV=dev KEY=VALUE ...` generates the file from arguments (see the script for the full list). Arguments end up in your shell history, so prefer copying the example for real secrets.
+Alternatively, `./create-env-file.sh ENV=dev KEY=VALUE ...` generates the file from arguments (see the script for the full list). Pass `SUPER_ADMIN_EMAIL` and `SUPER_ADMIN_PASSWORD` too: the script has no defaults for them, and the API refuses to start without them. Arguments end up in your shell history, so prefer copying the example for real secrets.
 
 The login cookies follow `SAME_SITE_POLICY` (`strict`, `lax` or `none`) and `SECURE_COOKIE` (`true` or `false`); the API refuses to start on any other value. In dev the frontend proxies the API through its own server (`http://localhost:3000/api`, active when `BACKEND_PROXY_TARGET` is set in the frontend's `.env.local`, see the [frontend README](https://github.com/team120/Universiteams-front#environment-variables)), so the cookies are first-party and dev uses `lax` + `false`. Safari drops `Secure` cookies on `http://localhost`. If your `docker.dev.env` predates this, set those two values and recreate the API container (`docker compose -p dev -f docker-compose.dev.yml up -d --force-recreate app`).
 

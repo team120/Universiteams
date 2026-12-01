@@ -17,10 +17,11 @@ import { EmailModule } from './email/email.module';
 import { BullModule } from '@nestjs/bull';
 import { FacilityModule } from './facility/facility.module';
 import { ResearchDepartmentModule } from './research-department/department.module';
+import { validateEnv } from './utils/env.validation';
 
 @Module({
   imports: [
-    ConfigModule.forRoot(),
+    ConfigModule.forRoot({ validate: validateEnv }),
     DatabaseModule,
     BullModule.forRootAsync({
       imports: [ConfigModule],
