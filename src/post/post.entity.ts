@@ -10,6 +10,8 @@ import { Project } from '../project/project.entity';
 import { User } from '../user/user.entity';
 
 // A text update written by a member in their project's feed
+// Adding a soft delete here requires revisiting PostService's queries, which
+// read with withDeleted to keep soft-deleted authors
 @Entity()
 @Index(['project', 'creationDate'])
 export class Post {

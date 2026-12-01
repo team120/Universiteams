@@ -25,8 +25,10 @@ export const postNotFoundMessage = 'Publicación no encontrada';
 
 // A soft-deleted user keeps their posts, shown with their name. TypeORM leaves
 // soft-deleted relations out of a find unless withDeleted is set, which would
-// leave those posts without an author. Post itself has no soft delete.
-const authorWithDeleted = true;
+// leave those posts without an author. withDeleted applies to the whole query
+// (the post and every join), which is safe only while none of them has a soft
+// delete besides the author.
+const includeSoftDeleted = true;
 
 const toDbException = (err: Error): never => {
   throw new DbException(err.message, err.stack);
@@ -54,7 +56,7 @@ export class PostService {
       .findAndCount({
         where: { project: { id: projectId } },
         relations: { author: true },
-        withDeleted: authorWithDeleted,
+        withDeleted: includeSoftDeleted,
         select: {
           id: true,
           body: true,
@@ -110,7 +112,7 @@ export class PostService {
       .findOne({
         where: { id: saved.id },
         relations: { author: true },
-        withDeleted: authorWithDeleted,
+        withDeleted: includeSoftDeleted,
         select: {
           id: true,
           body: true,
@@ -136,7 +138,7 @@ export class PostService {
       .findOne({
         where: { id: postId, project: { id: projectId } },
         relations: { author: true },
-        withDeleted: authorWithDeleted,
+        withDeleted: includeSoftDeleted,
         select: { id: true, author: { id: true } },
       })
       .catch(toDbException);
