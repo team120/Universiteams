@@ -38,7 +38,8 @@ describe('validateEnv', () => {
   });
 
   it('should not include variable values in the error', () => {
-    const config = { ...fullEnv(), POSTGRES_PASSWORD: 'super-secret-value' };
+    const config = fullEnv();
+    config.POSTGRES_PASSWORD = 'super-secret-value';
     delete config.POSTGRES_USER;
 
     expect(() => validateEnv(config)).toThrow(/^(?!.*super-secret-value)/s);

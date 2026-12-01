@@ -18,6 +18,13 @@ import {
 import { User, UserSystemRole } from '../user/user.entity';
 import { DataSource, Repository } from 'typeorm';
 
+// Normally caught at startup by validateEnv; this covers running the seed on its own
+const requireEnv = (name: string): string => {
+  const value = process.env[name];
+  if (!value) throw new Error(`Missing required environment variable: ${name}`);
+  return value;
+};
+
 class NumUnitaryIncrease {
   constructor(private num: number) {}
 
@@ -1242,8 +1249,8 @@ export class Seed {
       }),
       universiteamsAdmin: this.usersRepo.create({
         id: userIdGen.next(),
-        email: process.env.SUPER_ADMIN_EMAIL,
-        password: await argon2.hash(process.env.SUPER_ADMIN_PASSWORD),
+        email: requireEnv('SUPER_ADMIN_EMAIL'),
+        password: await argon2.hash(requireEnv('SUPER_ADMIN_PASSWORD')),
         firstName: 'Universiteams',
         lastName: 'SuperAdmin',
         isEmailVerified: true,

@@ -54,6 +54,8 @@ Create `docker.dev.env` once by copying the example and replacing the `change-me
 $ cp docker.dev.env.example docker.dev.env
 ```
 
+After pulling, check `docker.dev.env.example` for new variables and copy them into your `docker.dev.env`. The API exits at startup, naming every required variable that is missing or empty, so a stale file fails fast instead of crashing later.
+
 Placeholder values are enough to run the app locally; sending emails (verification, password reset) needs a real `SENDINBLUE_API_KEY`.
 
 Alternatively, `./create-env-file.sh ENV=dev KEY=VALUE ...` generates the file from arguments (see the script for the full list). Arguments end up in your shell history, so prefer copying the example for real secrets.
