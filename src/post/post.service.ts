@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { PinoLogger } from 'nestjs-pino';
 import { In, Repository } from 'typeorm';
 import { CurrentUserWithoutTokens } from '../auth/dtos/current-user.dto';
+import { Comment } from '../comment/comment.entity';
 import {
   Enrollment,
   ProjectRole,
@@ -39,6 +40,8 @@ export class PostService {
   constructor(
     @InjectRepository(Post)
     private readonly postRepository: Repository<Post>,
+    @InjectRepository(Comment)
+    private readonly commentRepository: Repository<Comment>,
     @InjectRepository(Project)
     private readonly projectRepository: Repository<Project>,
     @InjectRepository(Enrollment)
@@ -75,10 +78,17 @@ export class PostService {
       projectId,
       posts.map((post) => post.author.id),
     );
+    const commentCounts = await this.countComments(
+      posts.map((post) => post.id),
+    );
 
     return this.entityMapper.mapValue(PostsResult, {
       posts: posts.map((post) =>
-        this.toShowDto(post, roles.get(post.author.id)),
+        this.toShowDto(
+          post,
+          roles.get(post.author.id),
+          commentCounts.get(post.id),
+        ),
       ),
       postCount,
     });
@@ -209,7 +219,27 @@ export class PostService {
     );
   }
 
-  private toShowDto(post: Post, projectRole?: ProjectRole): PostShowDto {
+  // Number of comments of each post that has any, by post id
+  private async countComments(postIds: number[]): Promise<Map<number, number>> {
+    if (postIds.length === 0) return new Map();
+
+    const counts = await this.commentRepository
+      .createQueryBuilder('comment')
+      .select('comment.postId', 'postId')
+      .addSelect('COUNT(*)', 'count')
+      .where('comment.postId IN (:...postIds)', { postIds })
+      .groupBy('comment.postId')
+      .getRawMany<{ postId: number; count: string }>()
+      .catch(toDbException);
+
+    return new Map(counts.map((row) => [row.postId, Number(row.count)]));
+  }
+
+  private toShowDto(
+    post: Post,
+    projectRole?: ProjectRole,
+    commentCount = 0,
+  ): PostShowDto {
     return this.entityMapper.mapValue(PostShowDto, {
       id: post.id,
       body: post.body,
@@ -220,7 +250,7 @@ export class PostService {
         lastName: post.author.lastName,
         projectRole: projectRole ?? null,
       },
-      commentCount: 0,
+      commentCount,
     });
   }
 }

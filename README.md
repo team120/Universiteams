@@ -20,6 +20,8 @@ Only admins and leaders whose enrollment is accepted can manage requests and inv
 
 Members (users with an accepted enrollment, any role) post plain-text updates in their project with `POST /projects/:id/posts` (`body`: 1 to 5,000 characters after trimming, line breaks kept). Anyone, logged in or not, lists them newest first with `GET /projects/:id/posts` (`offset`, and `limit` from 1 to 50, 10 by default), which returns `{ posts, postCount }`. Each post carries its author and the author's current `projectRole` (`null` once they're no longer a member); a soft-deleted user's posts stay, with their name. The author deletes their own post, and the project's leader and admins delete any, with `DELETE /projects/:id/posts/:postId`; anyone else logged in gets `403`. A soft-deleted project keeps its posts, but its post routes answer `404` like the project itself.
 
+Members comment on a post with `POST /projects/:id/posts/:postId/comments` (`body`: 1 to 2,000 characters after trimming, line breaks kept). Anyone lists all of a post's comments, oldest first and without pagination, with `GET /projects/:id/posts/:postId/comments`, which returns `{ comments }`; each post in the list carries its `commentCount`. The author deletes their own comment, and the project's leader and admins delete any, with `DELETE /projects/:id/posts/:postId/comments/:commentId`; anyone else logged in gets `403`. Deleting a post deletes its comments. A post that doesn't exist or belongs to another project answers `404` (`Publicación no encontrada`), and so does a comment on another post (`Comentario no encontrado`).
+
 ## Prerequisites
 
 ### Make

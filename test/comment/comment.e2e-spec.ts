@@ -102,8 +102,7 @@ describe('Post comments (e2e)', () => {
       `/projects/${projectId}/posts?limit=50`,
     );
     expect(res.status).toBe(200);
-    return res.body.posts.find((post: Post) => post.id === postId)
-      .commentCount;
+    return res.body.posts.find((post: Post) => post.id === postId).commentCount;
   };
 
   const enroll = (

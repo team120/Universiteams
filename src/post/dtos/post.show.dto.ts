@@ -25,7 +25,7 @@ export class PostShowDto {
   creationDate: Date;
   @ExposeType(PostAuthorDto)
   author: PostAuthorDto;
-  // Comments come with #268; until then every post has none
+  // Comments on the post; a new post has none
   @Expose()
   commentCount: number;
 }
