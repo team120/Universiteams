@@ -13,7 +13,7 @@ Tooling runs inside Docker; the host has no `node_modules`. Test and check targe
 ## Conventions
 
 - Commits and PR titles follow Conventional Commits. PRs are squash-merged.
-- Code, comments, commits, and docs are in English. API messages returned to users are in Spanish.
+- Code, comments, commits, and docs are in English. Business error messages (exceptions we throw) are in Spanish. Request validation details stay as class-validator writes them (English).
 - Every variable is documented in `docker.dev.env.example`. Env files are never committed.
 
 ## Review guidelines
@@ -36,7 +36,7 @@ Flag these as issues:
 - A bug fix without a regression test that would fail without the fix.
 - New logic without unit tests, or an endpoint change without an e2e test in `test/`.
 - New `any` types, or type assertions that hide a real type mismatch.
-- User-facing API messages (exceptions, validation messages) not in Spanish.
+- Business error messages (exceptions we throw) not in Spanish. Request validation details stay as class-validator writes them (English); don't flag them.
 - Secrets, tokens, or credentials in code, logs, fixtures, or committed env files.
 - Entity changes without a TypeORM migration, or migrations that drop or alter data without saying so in the PR.
 - Endpoints missing authentication or authorization checks that similar endpoints have.
