@@ -223,6 +223,20 @@ describe('CommentService', () => {
       ).rejects.toMatchObject(postNotFound);
     });
 
+    it('should answer 404 when the post is deleted right after the insert', async () => {
+      enrollmentRepositoryMock.findOne.mockResolvedValue({
+        id: 1,
+        role: ProjectRole.Member,
+      });
+      commentRepositoryMock.save.mockResolvedValue({ id: 9 });
+      // Deleting the post cascaded to the new comment
+      commentRepositoryMock.findOne.mockResolvedValue(null);
+
+      await expect(
+        service.create(1, 7, { body: 'Hola' }, currentUser),
+      ).rejects.toMatchObject(postNotFound);
+    });
+
     it('should wrap any other database error', async () => {
       enrollmentRepositoryMock.findOne.mockResolvedValue({
         id: 1,

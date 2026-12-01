@@ -121,6 +121,8 @@ export class CommentService {
         select: commentSelect,
       })
       .catch(toDbException);
+    // Deleting the post right after the insert cascades to the comment
+    if (!comment) throw new NotFound(postNotFoundMessage);
 
     this.logger.debug(`Comment#${comment.id} created on post#${postId}`);
     return this.toShowDto(comment);
