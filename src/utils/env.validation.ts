@@ -23,14 +23,22 @@ export const requiredEnvVariables = [
   'SUPER_ADMIN_PASSWORD',
 ] as const;
 
+const isBlank = (value: unknown): boolean =>
+  value === undefined || value === null || `${value}`.trim() === '';
+
+// Reads one variable for code that can run without the app (the seed). Names only, never values.
+export const requireEnv = (name: string): string => {
+  const value = process.env[name];
+  if (isBlank(value))
+    throw new Error(`Missing required environment variable: ${name}`);
+  return value;
+};
+
 // Used by ConfigModule.forRoot({ validate }). Errors name variables, never values.
 export const validateEnv = (
   config: Record<string, unknown>,
 ): Record<string, unknown> => {
-  const missing = requiredEnvVariables.filter((name) => {
-    const value = config[name];
-    return value === undefined || value === null || `${value}`.trim() === '';
-  });
+  const missing = requiredEnvVariables.filter((name) => isBlank(config[name]));
 
   if (missing.length > 0)
     throw new Error(

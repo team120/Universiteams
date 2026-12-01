@@ -17,13 +17,7 @@ import {
 } from '../user-affiliation/user-affiliation.entity';
 import { User, UserSystemRole } from '../user/user.entity';
 import { DataSource, Repository } from 'typeorm';
-
-// Normally caught at startup by validateEnv; this covers running the seed on its own
-const requireEnv = (name: string): string => {
-  const value = process.env[name];
-  if (!value) throw new Error(`Missing required environment variable: ${name}`);
-  return value;
-};
+import { requireEnv } from '../utils/env.validation';
 
 class NumUnitaryIncrease {
   constructor(private num: number) {}

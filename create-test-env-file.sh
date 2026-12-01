@@ -12,6 +12,7 @@ fi
 FRONTEND_HOST="http://localhost:3000"
 
 touch $ENV_FILE
+echo FRONTEND_HOST="$FRONTEND_HOST" >> $ENV_FILE
 echo POSTGRES_HOST="postgrestest" >> $ENV_FILE
 echo POSTGRES_PORT=5432 >> $ENV_FILE
 echo POSTGRES_DB="postgrestest" >> $ENV_FILE

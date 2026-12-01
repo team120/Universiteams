@@ -1,4 +1,8 @@
-import { requiredEnvVariables, validateEnv } from './env.validation';
+import {
+  requireEnv,
+  requiredEnvVariables,
+  validateEnv,
+} from './env.validation';
 
 const fullEnv = (): Record<string, unknown> =>
   Object.fromEntries(requiredEnvVariables.map((name) => [name, 'value']));
@@ -42,7 +46,15 @@ describe('validateEnv', () => {
     config.POSTGRES_PASSWORD = 'super-secret-value';
     delete config.POSTGRES_USER;
 
-    expect(() => validateEnv(config)).toThrow(/^(?!.*super-secret-value)/s);
+    let message = '';
+    try {
+      validateEnv(config);
+    } catch (error) {
+      message = (error as Error).message;
+    }
+
+    expect(message).toContain('POSTGRES_USER');
+    expect(message).not.toContain('super-secret-value');
   });
 
   it('should not require optional variables', () => {
@@ -50,4 +62,30 @@ describe('validateEnv', () => {
     expect(requiredEnvVariables).not.toContain('NODE_ENV');
     expect(requiredEnvVariables).not.toContain('NEW_RELIC_LICENSE_KEY');
   });
+});
+
+describe('requireEnv', () => {
+  const original = process.env.TEST_REQUIRE_ENV;
+  afterEach(() => {
+    if (original === undefined) delete process.env.TEST_REQUIRE_ENV;
+    else process.env.TEST_REQUIRE_ENV = original;
+  });
+
+  it('should return the value when set', () => {
+    process.env.TEST_REQUIRE_ENV = 'value';
+
+    expect(requireEnv('TEST_REQUIRE_ENV')).toBe('value');
+  });
+
+  it.each([undefined, '', '   '])(
+    'should throw naming the variable when it is %p',
+    (value) => {
+      if (value === undefined) delete process.env.TEST_REQUIRE_ENV;
+      else process.env.TEST_REQUIRE_ENV = value;
+
+      expect(() => requireEnv('TEST_REQUIRE_ENV')).toThrow(
+        'Missing required environment variable: TEST_REQUIRE_ENV',
+      );
+    },
+  );
 });
