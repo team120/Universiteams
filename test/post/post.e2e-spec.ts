@@ -5,6 +5,7 @@ import { DataSource, In } from 'typeorm';
 import { createPostTestingApp } from './post.e2e.module';
 import { Post } from '../../src/post/post.entity';
 import { Project } from '../../src/project/project.entity';
+import { User } from '../../src/user/user.entity';
 import {
   Enrollment,
   ProjectRole,
@@ -92,6 +93,7 @@ describe('Project posts (e2e)', () => {
 
   afterEach(async () => {
     await conn.getRepository(Project).restore(projectId);
+    await conn.getRepository(User).restore(outsiderId);
     // Keep only the seeded posts
     await conn
       .createQueryBuilder()
@@ -465,6 +467,62 @@ describe('Project posts (e2e)', () => {
       expect(
         await conn.getRepository(Post).findOneBy({ id: post.id }),
       ).not.toBeNull();
+    });
+  });
+
+  describe('Authors who are no longer members', () => {
+    const findListedPost = async (postId: number) => {
+      const res = await listPosts('?limit=50');
+      expect(res.status).toBe(200);
+      return res.body.posts.find((post: Post) => post.id === postId);
+    };
+
+    it.each([RequestState.Kicked, RequestState.Unenrolled])(
+      'a %s author is listed with no project role and can still delete their post',
+      async (requestState) => {
+        const enrollment = await enroll(outsiderId, RequestState.Accepted);
+        const cookie = await login(outsider);
+        const created = await createPost(cookie, 'Antes de irme');
+        expect(created.status).toBe(201);
+        await conn
+          .getRepository(Enrollment)
+          .update(enrollment.id, { requestState });
+
+        const listed = await findListedPost(created.body.id);
+        expect(listed.author).toEqual({
+          id: outsiderId,
+          firstName: expect.any(String),
+          lastName: expect.any(String),
+          projectRole: null,
+        });
+
+        const res = await deletePost(cookie, created.body.id);
+
+        expect(res.status).toBe(200);
+        expect(
+          await conn.getRepository(Post).findOneBy({ id: created.body.id }),
+        ).toBeNull();
+      },
+    );
+
+    it('a soft-deleted author is still listed, and the leader can delete the post', async () => {
+      const post = await insertPost(outsiderId, 'De un usuario dado de baja');
+      await conn.getRepository(User).softDelete(outsiderId);
+
+      const listed = await findListedPost(post.id);
+      expect(listed.author).toEqual({
+        id: outsiderId,
+        firstName: expect.any(String),
+        lastName: expect.any(String),
+        projectRole: null,
+      });
+
+      const res = await deletePost(await login(leader), post.id);
+
+      expect(res.status).toBe(200);
+      expect(
+        await conn.getRepository(Post).findOneBy({ id: post.id }),
+      ).toBeNull();
     });
   });
 

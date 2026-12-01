@@ -23,6 +23,11 @@ import { Post } from './post.entity';
 
 export const postNotFoundMessage = 'Publicación no encontrada';
 
+// A soft-deleted user keeps their posts, shown with their name. TypeORM leaves
+// soft-deleted relations out of a find unless withDeleted is set, which would
+// leave those posts without an author. Post itself has no soft delete.
+const authorWithDeleted = true;
+
 const toDbException = (err: Error): never => {
   throw new DbException(err.message, err.stack);
 };
@@ -49,6 +54,7 @@ export class PostService {
       .findAndCount({
         where: { project: { id: projectId } },
         relations: { author: true },
+        withDeleted: authorWithDeleted,
         select: {
           id: true,
           body: true,
@@ -65,12 +71,12 @@ export class PostService {
 
     const roles = await this.findMemberRoles(
       projectId,
-      posts.map((post) => post.author?.id).filter((id) => id !== undefined),
+      posts.map((post) => post.author.id),
     );
 
     return this.entityMapper.mapValue(PostsResult, {
       posts: posts.map((post) =>
-        this.toShowDto(post, roles.get(post.author?.id)),
+        this.toShowDto(post, roles.get(post.author.id)),
       ),
       postCount,
     });
@@ -104,6 +110,7 @@ export class PostService {
       .findOne({
         where: { id: saved.id },
         relations: { author: true },
+        withDeleted: authorWithDeleted,
         select: {
           id: true,
           body: true,
@@ -129,6 +136,7 @@ export class PostService {
       .findOne({
         where: { id: postId, project: { id: projectId } },
         relations: { author: true },
+        withDeleted: authorWithDeleted,
         select: { id: true, author: { id: true } },
       })
       .catch(toDbException);
@@ -204,7 +212,7 @@ export class PostService {
       id: post.id,
       body: post.body,
       creationDate: post.creationDate,
-      author: post.author && {
+      author: {
         id: post.author.id,
         firstName: post.author.firstName,
         lastName: post.author.lastName,

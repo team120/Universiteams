@@ -96,6 +96,7 @@ describe('PostService', () => {
       expect(postRepositoryMock.findAndCount).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { project: { id: 1 } },
+          withDeleted: true,
           order: { creationDate: 'DESC', id: 'DESC' },
           skip: 10,
           take: 2,
@@ -231,6 +232,7 @@ describe('PostService', () => {
       expect(postRepositoryMock.findOne).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { id: 7, project: { id: 1 } },
+          withDeleted: true,
         }),
       );
       expect(enrollmentRepositoryMock.findOne).not.toHaveBeenCalled();
