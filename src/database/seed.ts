@@ -1,4 +1,5 @@
 import * as argon2 from 'argon2';
+import { Comment } from '../comment/comment.entity';
 import {
   Enrollment,
   ProjectRole,
@@ -26,6 +27,7 @@ class NumUnitaryIncrease {
 }
 
 export class Seed {
+  private readonly commentRepo: Repository<Comment>;
   private readonly enrollmentsRepo: Repository<Enrollment>;
   private readonly institutionRepo: Repository<Institution>;
   private readonly interestRepo: Repository<Interest>;
@@ -37,6 +39,7 @@ export class Seed {
   private readonly facilityRepo: Repository<Facility>;
 
   constructor(private dataSource: DataSource) {
+    this.commentRepo = this.dataSource.getRepository(Comment);
     this.enrollmentsRepo = this.dataSource.getRepository(Enrollment);
     this.institutionRepo = this.dataSource.getRepository(Institution);
     this.interestRepo = this.dataSource.getRepository(Interest);
@@ -76,6 +79,9 @@ export class Seed {
 
     const posts = this.postsFactory(projects, users);
     await this.postRepo.save(posts);
+
+    const comments = this.commentsFactory(posts, users);
+    await this.commentRepo.save(comments);
 
     await this.computeProjectsUserCount();
   }
@@ -386,6 +392,34 @@ export class Seed {
         author: users.villaCamila,
         creationDate: new Date('2024-04-02T15:45:00Z'),
         body: 'Vamos con el NEO-6M. El próximo paso es cifrar las posiciones antes de enviarlas al servidor: ¿alguien quiere investigar opciones livianas para el microcontrolador?',
+      }),
+    ];
+  }
+
+  // Comments by other members on the last two posts; the first post has none
+  private commentsFactory(
+    posts: ReturnType<typeof this.postsFactory>,
+    users: Awaited<ReturnType<typeof this.usersFactory>>,
+  ) {
+    const [, gpsComparison, encryptionQuestion] = posts;
+    return [
+      this.commentRepo.create({
+        post: gpsComparison,
+        author: users.villaCamila,
+        creationDate: new Date('2024-03-19T12:10:00Z'),
+        body: 'Muy completo, gracias. ¿Mediste cuánto consume cada uno en reposo?',
+      }),
+      this.commentRepo.create({
+        post: gpsComparison,
+        author: users.rizzoJuan,
+        creationDate: new Date('2024-03-19T18:40:00Z'),
+        body: 'Todavía no. Lo mido esta semana y lo agrego a la tabla.',
+      }),
+      this.commentRepo.create({
+        post: encryptionQuestion,
+        author: users.rizzoJuan,
+        creationDate: new Date('2024-04-03T14:05:00Z'),
+        body: 'Me ocupo yo. Empiezo por AES-128 y ChaCha20,\nque tienen implementaciones chicas para AVR.',
       }),
     ];
   }

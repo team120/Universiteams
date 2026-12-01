@@ -2,6 +2,7 @@ import { HttpStatus } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { PinoLogger } from 'nestjs-pino';
+import { Comment } from '../comment/comment.entity';
 import {
   Enrollment,
   ProjectRole,
@@ -34,6 +35,17 @@ describe('PostService', () => {
     delete: jest.fn(),
   };
   const projectRepositoryMock = { findOne: jest.fn() };
+  const commentCountsMock = jest.fn();
+  const commentQueryBuilderMock = {
+    select: jest.fn().mockReturnThis(),
+    addSelect: jest.fn().mockReturnThis(),
+    where: jest.fn().mockReturnThis(),
+    groupBy: jest.fn().mockReturnThis(),
+    getRawMany: commentCountsMock,
+  };
+  const commentRepositoryMock = {
+    createQueryBuilder: jest.fn(() => commentQueryBuilderMock),
+  };
   const enrollmentRepositoryMock = { findOne: jest.fn(), find: jest.fn() };
 
   beforeEach(async () => {
@@ -41,6 +53,10 @@ describe('PostService', () => {
       providers: [
         PostService,
         { provide: getRepositoryToken(Post), useValue: postRepositoryMock },
+        {
+          provide: getRepositoryToken(Comment),
+          useValue: commentRepositoryMock,
+        },
         {
           provide: getRepositoryToken(Project),
           useValue: projectRepositoryMock,
@@ -75,10 +91,13 @@ describe('PostService', () => {
     projectRepositoryMock.findOne.mockReset();
     enrollmentRepositoryMock.findOne.mockReset();
     enrollmentRepositoryMock.find.mockReset();
+    commentCountsMock.mockReset();
+    commentQueryBuilderMock.where.mockClear();
+    commentRepositoryMock.createQueryBuilder.mockClear();
   });
 
   describe('find', () => {
-    it('should return the page with each author role and the total count', async () => {
+    it('should return the page with each author role, comment count and the total count', async () => {
       const otherAuthor = { id: 5, firstName: 'Ana', lastName: 'Paz' };
       postRepositoryMock.findAndCount.mockResolvedValue([
         [
@@ -90,6 +109,8 @@ describe('PostService', () => {
       enrollmentRepositoryMock.find.mockResolvedValue([
         { id: 1, role: ProjectRole.Leader, user: { id: 1 } },
       ]);
+      // Postgres returns COUNT as a string; a post without comments has no row
+      commentCountsMock.mockResolvedValue([{ postId: 3, count: '2' }]);
 
       const result = await service.find(1, { offset: 10, limit: 2 });
 
@@ -109,6 +130,10 @@ describe('PostService', () => {
           }),
         }),
       );
+      expect(commentQueryBuilderMock.where).toHaveBeenCalledWith(
+        expect.any(String),
+        { postIds: [3, 2] },
+      );
       expect(result.postCount).toBe(12);
       expect(result.posts).toEqual([
         {
@@ -116,7 +141,7 @@ describe('PostService', () => {
           body: 'Tercero',
           creationDate,
           author: { ...author, projectRole: ProjectRole.Leader },
-          commentCount: 0,
+          commentCount: 2,
         },
         {
           id: 2,
@@ -137,6 +162,7 @@ describe('PostService', () => {
         expect.objectContaining({ skip: 0, take: 10 }),
       );
       expect(enrollmentRepositoryMock.find).not.toHaveBeenCalled();
+      expect(commentRepositoryMock.createQueryBuilder).not.toHaveBeenCalled();
       expect(result).toEqual({ posts: [], postCount: 0 });
     });
 

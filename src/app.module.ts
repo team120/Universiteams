@@ -7,6 +7,7 @@ import { InstitutionModule } from './institution/institution.module';
 import { InterestModule } from './interest/interest.module';
 import { ProjectModule } from './project/project.module';
 import { PostModule } from './post/post.module';
+import { CommentModule } from './comment/comment.module';
 import { UserModule } from './user/user.module';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { DatabaseModule } from './database/database.module';
@@ -57,6 +58,7 @@ import { ResearchDepartmentModule } from './research-department/department.modul
     InterestModule,
     ProjectModule,
     PostModule,
+    CommentModule,
     UserModule,
     DatabaseModule,
     AuthModule,
