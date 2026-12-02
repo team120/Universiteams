@@ -21,6 +21,7 @@ describe('Project update (e2e)', () => {
   let ownProject: Project;
 
   beforeEach(async () => {
+    ownProject = undefined;
     const testingAppCreationResult = await createProjectTestingApp();
     app = testingAppCreationResult.app;
     app.use(cookieParser());
@@ -53,10 +54,13 @@ describe('Project update (e2e)', () => {
   afterEach(async () => {
     // The e2e suites share one database: leave it as it was
     await conn.getRepository(Project).restore(1);
-    await conn
-      .getRepository(Enrollment)
-      .delete({ project: { id: ownProject.id } });
-    await conn.getRepository(Project).delete(ownProject.id);
+    // Skipped when beforeEach failed before creating it, so its error shows
+    if (ownProject?.id) {
+      await conn
+        .getRepository(Enrollment)
+        .delete({ project: { id: ownProject.id } });
+      await conn.getRepository(Project).delete(ownProject.id);
+    }
     await app.close();
   });
 
