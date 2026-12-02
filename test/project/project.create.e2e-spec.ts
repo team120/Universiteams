@@ -42,6 +42,8 @@ describe('Project creation (e2e)', () => {
   });
 
   afterEach(async () => {
+    // The e2e suites share one database: don't leave a seed project deleted
+    await conn.getRepository(Project).restore(1);
     await app.close();
   });
 

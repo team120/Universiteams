@@ -62,6 +62,7 @@ describe('ProjectService', () => {
   };
   const projectRepositoryMock = {
     findOne: jest.fn(),
+    save: jest.fn(),
     manager: {
       transaction: jest.fn((work: (manager: unknown) => unknown) =>
         work(managerMock),
@@ -78,6 +79,7 @@ describe('ProjectService', () => {
   };
   const enrollmentRepositoryMock = {
     find: jest.fn(),
+    findOne: jest.fn(),
     createQueryBuilder: jest.fn(() => adminQueryBuilderMock),
     manager: managerMock,
   };
@@ -134,8 +136,10 @@ describe('ProjectService', () => {
     getOneMock.getOne.mockReset();
     Object.values(managerMock).forEach((mock) => mock.mockReset());
     projectRepositoryMock.findOne.mockReset();
+    projectRepositoryMock.save.mockReset();
     adminQueryBuilderMock.getOne.mockReset();
     enrollmentRepositoryMock.find.mockReset();
+    enrollmentRepositoryMock.findOne.mockReset();
   });
 
   it('should be defined', () => {
@@ -225,6 +229,70 @@ describe('ProjectService', () => {
         await service.create(createDto, { id: 1 } as never).catch((error) => {
           expect(error).toBeInstanceOf(DbException);
         });
+        expect.assertions(1);
+      });
+    });
+  });
+
+  describe('update', () => {
+    const leader = { id: 1 } as never;
+    const uniqueViolationOn = (table: string) =>
+      new QueryFailedError('UPDATE', [], { code: '23505', table } as never);
+
+    beforeEach(() => {
+      projectRepositoryMock.findOne.mockImplementation(({ where }) =>
+        // The project being renamed exists; no project has the new name yet
+        Promise.resolve(where.id === 1 ? { id: 1, name: 'Proyecto' } : null),
+      );
+      enrollmentRepositoryMock.findOne.mockResolvedValue({
+        id: 1,
+        role: ProjectRole.Leader,
+        requestState: RequestState.Accepted,
+      });
+    });
+
+    describe('when the name check looks for a taken name', () => {
+      it('should include deleted projects, which keep their names', async () => {
+        projectRepositoryMock.save.mockResolvedValue({ id: 1 });
+
+        await service.update(1, { name: 'Proyecto nuevo' }, leader);
+
+        expect(projectRepositoryMock.findOne).toHaveBeenCalledWith({
+          where: { name: 'Proyecto nuevo' },
+          withDeleted: true,
+        });
+      });
+    });
+
+    describe('when a concurrent change takes the name after the check', () => {
+      it('should throw the taken name BadRequest', async () => {
+        projectRepositoryMock.save.mockRejectedValue(
+          uniqueViolationOn('project'),
+        );
+
+        await service
+          .update(1, { name: 'Proyecto nuevo' }, leader)
+          .catch((error) => {
+            expect(error).toBeInstanceOf(BadRequest);
+            expect(error.response).toBe(
+              'Ya existe un proyecto con el mismo nombre, por favor elige otro nombre',
+            );
+          });
+        expect.assertions(2);
+      });
+    });
+
+    describe('when a unique violation comes from another table', () => {
+      it('should throw a db exception', async () => {
+        projectRepositoryMock.save.mockRejectedValue(
+          uniqueViolationOn('project_interests_interest'),
+        );
+
+        await service
+          .update(1, { name: 'Proyecto nuevo' }, leader)
+          .catch((error) => {
+            expect(error).toBeInstanceOf(DbException);
+          });
         expect.assertions(1);
       });
     });
