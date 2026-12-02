@@ -396,15 +396,15 @@ export class ProjectService {
       );
     }
 
-    // Validate if there is an existing project with the same name
+    // Validate if there is an existing project with the same name.
+    // Deleted projects keep their names: the name column is unique
     if (updateDto.name !== project.name) {
       const existingProject = await this.projectRepository.findOne({
         where: { name: updateDto.name },
+        withDeleted: true,
       });
       if (existingProject) {
-        throw new BadRequest(
-          'Ya existe un proyecto con el mismo nombre, por favor elige otro nombre',
-        );
+        throw new BadRequest(projectNameTakenMessage);
       }
     }
     // If given, validate research department(s)
@@ -472,6 +472,9 @@ export class ProjectService {
     const updatedProject: Project = await this.projectRepository
       .save(project)
       .catch((err: Error) => {
+        // A concurrent change took the name after the check above
+        if (isProjectNameTaken(err))
+          throw new BadRequest(projectNameTakenMessage, err.message);
         throw new DbException(err.message, err.stack);
       });
 
