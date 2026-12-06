@@ -98,6 +98,29 @@ $ make down-dv
 
 ## Production Environment
 
+### Building images
+
+`docker-bake.hcl` defines the image builds for [`docker buildx bake`](https://docs.docker.com/build/bake/):
+
+| Target | Builds |
+| :----- | :----- |
+| `prod` (default) | Release image for `linux/amd64` and `linux/arm64` (the production host is arm64) |
+| `prod-local` | Release image for this machine's platform, loaded into Docker |
+| `base` | Test image, the Dockerfile's `base` stage (CI tags and runs it) |
+
+```bash
+$ make image                  # prod-local, tagged universiteams/api:latest
+$ make image-push TAG=1.9.0   # prod for both platforms, pushed to Docker Hub (needs docker login)
+```
+
+Building `prod` for both platforms needs a builder that supports multi-platform images. If `make image-push` says the current driver doesn't support them, create one once:
+
+```bash
+$ docker buildx create --name universiteams --driver docker-container --use --bootstrap
+```
+
+Releases don't need a local push. Pushing a `v*.*.*` tag runs the CD workflow: it builds each platform on a native GitHub runner, pushes `universiteams/api:<version>` and `latest`, then deploys. Running the workflow by hand on a branch only builds and pushes `universiteams/api:sha-<commit>`, without deploying.
+
 ### Setup and Running the app
 
 ```bash
