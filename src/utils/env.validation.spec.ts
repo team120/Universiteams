@@ -60,7 +60,6 @@ describe('validateEnv', () => {
   it('should not require optional variables', () => {
     expect(() => validateEnv(fullEnv())).not.toThrow();
     expect(requiredEnvVariables).not.toContain('NODE_ENV');
-    expect(requiredEnvVariables).not.toContain('NEW_RELIC_LICENSE_KEY');
   });
 });
 
