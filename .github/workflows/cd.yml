@@ -5,8 +5,8 @@ on:
     tags:
       - 'v*.*.*'
   # Allows you to run this workflow manually from the Actions tab.
-  # On a v*.*.* tag it builds and deploys that version (rerun an older tag to roll back).
-  # On a branch it only builds and pushes universiteams/api:sha-<commit>.
+  # On a stable v*.*.* tag it builds and deploys that version (rerun an older tag to roll back).
+  # On a prerelease tag (v1.9.0-rc.1) it builds without deploying; on any other ref it only pushes sha-<commit>.
   workflow_dispatch:
 
 permissions:
@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   # Builds docker-bake.hcl's prod target, each platform on a native runner, and pushes one multi-platform image.
-  # A v*.*.* tag publishes <version> and latest; any other ref publishes sha-<commit> only.
+  # Every build publishes sha-<commit>. A v* tag also publishes <version>, plus latest when it isn't a prerelease.
   build:
     uses: docker/github-builder/.github/workflows/bake.yml@v1
     permissions:
@@ -27,17 +27,18 @@ jobs:
       cache: true
       meta-images: universiteams/api
       meta-tags: |
-        type=semver,pattern={{version}}
-        type=sha,enable=${{ !startsWith(github.ref, 'refs/tags/') }}
+        type=semver,pattern={{version}},enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+        type=sha
     secrets:
       registry-auths: |
         - registry: docker.io
           username: ${{ vars.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
+  # Only stable releases deploy: a prerelease (v1.9.0-rc.1) has no latest tag, which these steps pull.
   deploy:
     needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
     runs-on: ubuntu-latest
     environment:
       name: production

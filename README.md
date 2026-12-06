@@ -119,7 +119,12 @@ Building `prod` for both platforms needs a builder that supports multi-platform 
 $ docker buildx create --name universiteams --driver docker-container --use --bootstrap
 ```
 
-Releases don't need a local push. Pushing a `v*.*.*` tag runs the CD workflow: it builds each platform on a native GitHub runner, pushes `universiteams/api:<version>` and `latest`, then deploys. Running the workflow by hand on a branch only builds and pushes `universiteams/api:sha-<commit>`, without deploying.
+Releases don't need a local push. The CD workflow builds each platform on a native GitHub runner and always pushes `universiteams/api:sha-<commit>`. On a release tag it also pushes:
+
+- `v1.9.0`: `universiteams/api:1.9.0` and `latest`, then deploys.
+- `v1.9.0-rc.1` (a prerelease): `universiteams/api:1.9.0-rc.1` only, and doesn't deploy.
+
+On any other ref, such as a manual run on a branch, it pushes only the sha tag and doesn't deploy.
 
 ### Setup and Running the app
 
