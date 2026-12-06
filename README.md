@@ -1,6 +1,6 @@
 # Universiteams
 
-[![dockeri.co](https://dockeri.co/image/universiteams/api)](https://hub.docker.com/r/universiteams/api)
+[![Container image](https://img.shields.io/badge/ghcr.io-team120%2Funiversiteams--api-blue?logo=github)](https://github.com/team120/Universiteams/pkgs/container/universiteams-api)
 
 This project was thought in order to facilitate the creation, management and formalization of university research projects. Both students and teachers will be able to organize their projects, which will be visible to other students who may want to join the research team.
 It mainly consists of a web application, the main page will contain all the projects in order to make them known for everyone, and they will be accepting requests for those who want to get in.
@@ -97,6 +97,36 @@ $ make down-dv
 ```
 
 ## Production Environment
+
+### Building images
+
+`docker-bake.hcl` defines the image builds for [`docker buildx bake`](https://docs.docker.com/build/bake/):
+
+| Target | Builds |
+| :----- | :----- |
+| `prod` (default) | Release image for `linux/amd64` and `linux/arm64` (the production host is arm64) |
+| `prod-local` | Release image for this machine's platform, loaded into Docker |
+| `base` | Test image, the Dockerfile's `base` stage (CI tags and runs it) |
+
+```bash
+$ make image                  # prod-local, tagged ghcr.io/team120/universiteams-api:latest
+$ make image-push TAG=1.9.0   # prod for both platforms, pushed to GitHub Container Registry
+```
+
+Building `prod` for both platforms needs a builder that supports multi-platform images. If `make image-push` says the current driver doesn't support them, create one once:
+
+```bash
+$ docker buildx create --name universiteams --driver docker-container --use --bootstrap
+```
+
+`make image-push` needs `docker login ghcr.io` with a GitHub token that has the `write:packages` scope.
+
+Releases don't need a local push. The CD workflow builds each platform on a native GitHub runner and always pushes `ghcr.io/team120/universiteams-api:sha-<commit>`, authenticated with the workflow's own `GITHUB_TOKEN`. On a release tag it also pushes:
+
+- `v1.9.0`: `ghcr.io/team120/universiteams-api:1.9.0` and `latest`, then deploys.
+- `v1.9.0-rc.1` (a prerelease): `ghcr.io/team120/universiteams-api:1.9.0-rc.1` only, and doesn't deploy.
+
+On any other ref, such as a manual run on a branch, it pushes only the sha tag and doesn't deploy.
 
 ### Setup and Running the app
 

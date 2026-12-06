@@ -17,6 +17,18 @@ build-dev:
 build-prod:
 	- docker compose -p dev -f docker-compose.prod.yml build
 
+TAG ?= latest
+
+.PHONY: image
+## image: Build the prod image for this machine's platform and load it into Docker (TAG=x.y.z, default latest)
+image:
+	TAG=$(TAG) docker buildx bake prod-local
+
+.PHONY: image-push
+## image-push: Build the prod image for amd64 and arm64 and push it to GitHub Container Registry (TAG=x.y.z, default latest)
+image-push:
+	TAG=$(TAG) docker buildx bake prod --push
+
 ## dev:	Bootstrap dev environment
 dev:
 	- docker compose -p dev -f docker-compose.dev.yml build
