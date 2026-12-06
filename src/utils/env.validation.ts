@@ -1,4 +1,4 @@
-// Variables the app can't run without. Optional ones (NODE_ENV, NEW_RELIC_LICENSE_KEY) are not listed.
+// Variables the app can't run without. Optional ones (NODE_ENV) are not listed.
 export const requiredEnvVariables = [
   'FRONTEND_HOST',
   'FORGET_PASSWORD_URL',

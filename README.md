@@ -232,7 +232,6 @@ Dependabot version-update PRs are paused (`open-pull-requests-limit: 0` in `.git
 | :gear: Traefik                     | HTTP reverse proxy and load balancer                          |
 | :whale: Docker                     | Separates the app from the infrastructure with containers     |
 | :cloud: Terraform                  | Infrastructure as code tool to manage the infra in any cloud  |
-| :airplane: New Relic               | Monitor and analyze deployments                               |
 | :droplet: DigitalOcean Droplet     | Deploy in scalable cloud virtual machines                     |
 
 ## Authors
