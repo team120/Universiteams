@@ -25,7 +25,7 @@ image:
 	TAG=$(TAG) docker buildx bake prod-local
 
 .PHONY: image-push
-## image-push: Build the prod image for amd64 and arm64 and push it to Docker Hub (TAG=x.y.z, default latest)
+## image-push: Build the prod image for amd64 and arm64 and push it to GitHub Container Registry (TAG=x.y.z, default latest)
 image-push:
 	TAG=$(TAG) docker buildx bake prod --push
 

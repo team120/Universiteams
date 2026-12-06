@@ -2,7 +2,7 @@
 # CI builds `base` for the tests; CD builds `prod` for amd64 and arm64 and pushes it.
 
 variable "IMAGE" {
-  default = "universiteams/api"
+  default = "ghcr.io/team120/universiteams-api"
 }
 
 variable "TAG" {

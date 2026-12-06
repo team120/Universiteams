@@ -42,7 +42,7 @@ services:
     build:
       context: .
       target: prod
-    image: universiteams/api:latest
+    image: ghcr.io/team120/universiteams-api:latest
     ports:
       - 3000
     working_dir: /home/node/app
