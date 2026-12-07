@@ -1,0 +1,44 @@
+#!/bin/bash
+# Dumps the database and uploads the archive to Object Storage, signed in as the
+# instance itself (instance principal). universiteams-backup.timer runs it nightly.
+# Managed by Ansible (host.yml).
+set -euo pipefail
+
+# A backup missed while the host was off runs at boot, maybe before Docker or Postgres
+# is up, so wait for them for up to 5 minutes. The TCP check skips the server the image
+# starts without TCP while it initializes a new database.
+container=""
+for _ in $(seq 60); do
+    # deploy.yml's compose project.
+    container=$(docker ps --quiet \
+        --filter label=com.docker.compose.project=universiteams \
+        --filter label=com.docker.compose.service=postgres 2> /dev/null || true)
+    if [ -n "$container" ] && docker exec "$container" pg_isready --quiet --host=127.0.0.1; then
+        break
+    fi
+    container=""
+    sleep 5
+done
+if [ -z "$container" ]; then
+    echo "Postgres isn't running or isn't accepting connections." >&2
+    exit 1
+fi
+
+dump=$(mktemp)
+trap 'rm -f "$dump"' EXIT
+
+# pg_dump's custom format is compressed, and pg_restore can restore all or part of it.
+docker exec "$container" sh -c \
+    'pg_dump --format=custom --username="$POSTGRES_USER" --dbname="$POSTGRES_DB"' > "$dump"
+# Reading the whole archive, without a database, catches a truncated or corrupt dump
+# before it's uploaded. It doesn't show that the dump restores (see ansible/README.md).
+docker exec -i "$container" pg_restore --file=/dev/null < "$dump"
+
+name="universiteams-$(date -u +%Y-%m-%dT%H%M%SZ).dump"
+# --force skips checking whether the name exists, which the host isn't allowed to do:
+# it can only create objects, so it can't overwrite one either.
+/opt/oci-cli/bin/oci os object put --auth instance_principal \
+    --bucket-name {{ backup_bucket }} --name "$name" --file "$dump" \
+    --force --no-multipart > /dev/null
+
+echo "Uploaded $name ($(stat --format=%s "$dump") bytes) to {{ backup_bucket }}."

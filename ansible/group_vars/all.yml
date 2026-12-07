@@ -9,6 +9,13 @@ postgres_uid: 70
 # Where deploy.yml puts the compose file, its .env and docker.prod.env.
 deploy_dir: /opt/universiteams
 
+# Nightly database backups: the bucket Terraform creates (`terraform output
+# backup_bucket`) and the time (UTC) the dump starts.
+backup_bucket: universiteams-backups
+backup_time: "06:00"
+# The backup uploads with the OCI CLI, installed in a venv at /opt/oci-cli.
+oci_cli_version: 3.97.1
+
 # Docker Engine from Docker's apt repository, pinned and held. To upgrade, change the
 # versions and rerun host.yml. Docker's versions end in the Ubuntu release, such as
 # 5:29.10.1-1~ubuntu.26.04~resolute.

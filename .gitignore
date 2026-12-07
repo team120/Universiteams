@@ -84,3 +84,6 @@ ansible/.ansible
 
 # Data of the local prod stack (make prod)
 .prod-data
+
+# Database dumps hold production data; download them outside the repo (ansible/README.md)
+*.dump
