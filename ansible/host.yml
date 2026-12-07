@@ -41,15 +41,22 @@
         opts: defaults,nofail
         state: mounted
 
-    # The Postgres entrypoint makes its directory its own; mode 0700 is what it sets too.
+    # Postgres 18+ keeps its data in a subdirectory, 18/docker, which its entrypoint
+    # creates as root and then reaches as the postgres user: that user owns the parent.
     - name: Create the data directories
       ansible.builtin.file:
-        path: "{{ data_dir }}/{{ item }}"
+        path: "{{ data_dir }}/{{ item.name }}"
         state: directory
+        owner: "{{ item.owner }}"
+        group: "{{ item.owner }}"
         mode: "0700"
       loop:
-        - postgres
-        - letsencrypt
+        - name: postgres
+          owner: "{{ postgres_uid }}"
+        - name: letsencrypt
+          owner: root
+      loop_control:
+        label: "{{ item.name }}"
 
     - name: Add Docker's apt key
       ansible.builtin.get_url:

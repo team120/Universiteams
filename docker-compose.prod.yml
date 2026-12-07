@@ -63,14 +63,17 @@ services:
       - postgres
       - redis
   postgres:
-    image: postgres:12.8-alpine
+    image: postgres:18.7-alpine
     restart: unless-stopped
     volumes:
       # create_host_path: false makes Postgres refuse to start when the data volume isn't
       # mounted, instead of initializing an empty database on the boot disk.
+      # Postgres 18+ keeps its data in <major>/docker under /var/lib/postgresql, the
+      # image's volume: a mount at /var/lib/postgresql/data would leave the database in an
+      # anonymous volume instead.
       - type: bind
         source: ${DATA_DIR:?Set DATA_DIR to the data volume's mount point}/postgres
-        target: /var/lib/postgresql/data
+        target: /var/lib/postgresql
         bind:
           create_host_path: false
     env_file:

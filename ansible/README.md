@@ -50,7 +50,7 @@ If they differ, stop: something other than your VM answered on that address.
 $ make host
 ```
 
-Run it on a new instance before its first deploy, and again whenever `group_vars/all.yml` changes. The data volume is only formatted when it has no filesystem, so a rerun never wipes data.
+Run it on a new instance before its first deploy, and again whenever `host.yml` or `group_vars/all.yml` changes. The data volume is only formatted when it has no filesystem, so a rerun never wipes data.
 
 The host keeps itself patched: unattended-upgrades installs Ubuntu's security updates every day and reboots at 09:00 UTC when one needs it. Docker starts only once the data volume is mounted, and every container comes back on its own.
 
@@ -74,6 +74,8 @@ Postgres sets its user and password only when it creates the database, the first
 `create-env-file.sh` writes each value in single quotes, which Compose reads literally, so a `$` or a `#` in a secret is safe. A value can't contain a single quote, a backslash or a line break: the script rejects it.
 
 The deploy pulls only images the host doesn't have yet: the new version of the API, and Traefik, Postgres and Redis on the first deploy. Their tags are pinned in `docker-compose.prod.yml`; to upgrade one, change its tag and deploy. Containers whose configuration didn't change keep running.
+
+A new Postgres major is the exception. Postgres keeps each major's data in its own directory, `/srv/data/postgres/<major>/docker`, and refuses to start a new major while an older one's data is there. Move the data first, with `pg_upgrade` or a dump and restore.
 
 ### Roll back
 

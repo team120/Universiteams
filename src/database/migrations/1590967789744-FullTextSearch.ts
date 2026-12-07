@@ -3,58 +3,64 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
 
 export class FullTextSeach1590967789744 implements MigrationInterface {
   public async up(queryRunner: QueryRunner): Promise<void> {
+    // Postgres 17+ creates and refreshes materialized views with the search_path set to
+    // pg_catalog, pg_temp. ts_stat parses the unique_words query only then, and
+    // to_simple_searchconfig looks up its configurations then, so every name they use
+    // carries its schema.
     const tsVectorQuery = (params: {
       textSearchConfig:
         | 'p.language::regconfig'
-        | 'to_simple_searchconfig(p.language)';
+        | 'public.to_simple_searchconfig(p.language)';
       includeGroupByIndex: boolean;
     }) => `
     SELECT
       ${params.includeGroupByIndex ? 'p.id,' : ''}
       to_tsvector(${
         params.textSearchConfig
-      }, unaccent(coalesce(p.name, ''))) || 
-      to_tsvector(${params.textSearchConfig}, unaccent(coalesce(p.type, ''))) ||
+      }, public.unaccent(coalesce(p.name, ''))) || 
       to_tsvector(${
         params.textSearchConfig
-      }, unaccent(coalesce(string_agg(rd.name, ' '), ''))) ||
+      }, public.unaccent(coalesce(p.type, ''))) ||
       to_tsvector(${
         params.textSearchConfig
-      }, unaccent(coalesce(string_agg(rd.abbreviation, ' '), ''))) ||
+      }, public.unaccent(coalesce(string_agg(rd.name, ' '), ''))) ||
       to_tsvector(${
         params.textSearchConfig
-      }, unaccent(coalesce(string_agg(f.name, ' '), ''))) ||
+      }, public.unaccent(coalesce(string_agg(rd.abbreviation, ' '), ''))) ||
       to_tsvector(${
         params.textSearchConfig
-      }, unaccent(coalesce(string_agg(f.abbreviation, ' '), ''))) ||
+      }, public.unaccent(coalesce(string_agg(f.name, ' '), ''))) ||
       to_tsvector(${
         params.textSearchConfig
-      }, unaccent(coalesce(string_agg(inst.name, ' '), ''))) ||
+      }, public.unaccent(coalesce(string_agg(f.abbreviation, ' '), ''))) ||
       to_tsvector(${
         params.textSearchConfig
-      }, unaccent(coalesce(string_agg(inst.abbreviation, ' '), ''))) ||
+      }, public.unaccent(coalesce(string_agg(inst.name, ' '), ''))) ||
       to_tsvector(${
         params.textSearchConfig
-      }, unaccent(coalesce(string_agg(usr."firstName" || ' ' || usr."lastName", ' '), ''))) ||
+      }, public.unaccent(coalesce(string_agg(inst.abbreviation, ' '), ''))) ||
       to_tsvector(${
         params.textSearchConfig
-      }, unaccent(coalesce(string_agg(inter.name, ' '), ''))) as document_with_weights
-    FROM project p
-    INNER JOIN project_research_department prd
+      }, public.unaccent(coalesce(string_agg(usr."firstName" || ' ' || usr."lastName", ' '), ''))) ||
+      to_tsvector(${
+        params.textSearchConfig
+      }, public.unaccent(coalesce(string_agg(inter.name, ' '), ''))) as document_with_weights
+    FROM public.project p
+    INNER JOIN public.project_research_department prd
       ON p.id = prd."projectId"
-    INNER JOIN research_department rd
+    INNER JOIN public.research_department rd
       ON prd."researchDepartmentId" = rd.id
-    INNER JOIN facility f
+    INNER JOIN public.facility f
       ON rd."facilityId" = f.id
-    INNER JOIN institution inst
+    INNER JOIN public.institution inst
       ON f."institutionId" = inst.id
-    LEFT JOIN project_interest pi
+    LEFT JOIN public.project_interest pi
       ON p.id = pi."projectId"
-    LEFT JOIN interest inter
+    LEFT JOIN public.interest inter
       ON pi."interestId" = inter.id
-    LEFT JOIN enrollment enr
+    LEFT JOIN public.enrollment enr
       ON p.id = enr."projectId"
-    LEFT JOIN "user" usr
+    LEFT JOIN public."user" usr
       ON enr."userId" = usr.id
     GROUP BY 
       p.id`;
@@ -101,8 +107,8 @@ export class FullTextSeach1590967789744 implements MigrationInterface {
       CREATE OR REPLACE FUNCTION to_simple_searchconfig(config character varying) RETURNS regconfig AS $$
       BEGIN
         RETURN
-        CASE WHEN config = 'spanish' THEN 'spanish_simple'::regconfig
-          WHEN config = 'english' THEN 'english_simple'::regconfig
+        CASE WHEN config = 'spanish' THEN 'public.spanish_simple'::regconfig
+          WHEN config = 'english' THEN 'public.english_simple'::regconfig
         END;
       END;
       $$ LANGUAGE plpgsql;
@@ -111,7 +117,7 @@ export class FullTextSeach1590967789744 implements MigrationInterface {
       CREATE MATERIALIZED VIEW IF NOT EXISTS unique_words AS
       SELECT word FROM ts_stat($$
         ${tsVectorQuery({
-          textSearchConfig: 'to_simple_searchconfig(p.language)',
+          textSearchConfig: 'public.to_simple_searchconfig(p.language)',
           includeGroupByIndex: false,
         })}				 
       $$);
