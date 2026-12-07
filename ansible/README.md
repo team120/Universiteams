@@ -97,9 +97,10 @@ CD signs in as `ubuntu` with its own key, `universiteams-cd`. `host.yml` authori
 
 `host.yml` installs `universiteams-backup.timer`. Every day at 06:00 UTC (`backup_time`), or when the host starts if it was off at that time, the timer runs `universiteams-backup.service`, which:
 
-1. dumps the database with `pg_dump` inside the Postgres container, in its compressed custom format;
-2. reads the archive back with `pg_restore --list`, so a truncated dump isn't uploaded;
-3. uploads it to the `universiteams-backups` bucket as `universiteams-<UTC time>.dump`.
+1. waits up to 5 minutes for Postgres to accept connections, since after a boot it may still be starting;
+2. dumps the database with `pg_dump` inside the Postgres container, in its compressed custom format;
+3. reads the whole archive with `pg_restore`, without a database, so a truncated or corrupt dump isn't uploaded. This checks the file, not that it restores: see [Check that a backup restores](#check-that-a-backup-restores);
+4. uploads it to the `universiteams-backups` bucket as `universiteams-<UTC time>.dump`.
 
 The host signs in to OCI as itself (instance principal), so it holds no API key. It can only create objects in that bucket. It can't list, read, overwrite or delete them, so whoever takes over the host can't destroy the backups already uploaded. Object Storage deletes each backup after `backup_retention_days`, 30 by default (see the Terraform README).
 
@@ -115,48 +116,73 @@ When a dump or an upload fails, the service exits with an error and shows in `sy
 
 ### Get a backup
 
-The host can't read the backups, so download them on your machine, with the OCI CLI set up for Terraform. Names sort by time, so the last one is the newest:
+The host can't read the backups, so download them on your machine, with the OCI CLI set up for Terraform. A dump holds production data: keep it in a private directory outside the repo, readable only by you (`umask 077`; `scp` keeps that mode on the host). Names sort by time, so the last one is the newest:
 
 ```bash
+$ dir=$(mktemp -d)   # only you can open it
 $ oci os object list --bucket-name universiteams-backups --all --query 'data[].name'
 $ name=$(oci os object list --bucket-name universiteams-backups --all --query 'sort(data[].name)[-1]' --raw-output)
-$ oci os object get --bucket-name universiteams-backups --name "$name" --file latest.dump
+$ (umask 077 && oci os object get --bucket-name universiteams-backups --name "$name" --file "$dir/latest.dump")
 ```
 
 ### Check that a backup restores
 
-This restores the backup into a scratch database on your machine and starts the API on it, without touching production. Run it from the repo root: the scratch containers take the names `docker.test.env` expects.
+This restores the backup into a scratch database on your machine and starts the API on it, without touching production. Run it from the repo root, in the same shell as above: the scratch containers take the names `docker.test.env` expects.
 
 ```bash
 $ docker network create restore-check
 $ docker run -d --name postgrestest --network restore-check --env-file docker.test.env postgres:18.7-alpine
 $ docker run -d --name redistest --network restore-check redis:8.8.5-alpine
 $ docker exec postgrestest sh -c 'until pg_isready -q -h 127.0.0.1; do sleep 1; done'
-$ docker exec -i postgrestest sh -c 'pg_restore --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < latest.dump
-$ docker run --rm --name restore-api --network restore-check --env-file docker.test.env -p 3000:3000 ghcr.io/team120/universiteams-api:<version>
+$ docker exec -i postgrestest sh -c \
+    'pg_restore --exit-on-error --single-transaction --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+    < "$dir/latest.dump" &&
+  docker run --rm --name restore-api --network restore-check --env-file docker.test.env \
+    -p 127.0.0.1:3000:3000 ghcr.io/team120/universiteams-api:<version>
 ```
 
-Once it logs that it started, <http://localhost:3000/docs> loads, and logging in as a production user works. Stop it with Ctrl+C. The dump holds production data, so delete everything afterwards:
+The restore either completes or changes nothing, and the API starts only if it completed. Once the API logs that it started, <http://localhost:3000/docs> loads, and logging in as a production user works. Stop it with Ctrl+C. Then delete the containers with their volumes, which hold the restored data, and the dump:
 
 ```bash
-$ docker rm -f postgrestest redistest && docker network rm restore-check && rm latest.dump
+$ docker rm -fv postgrestest redistest && docker network rm restore-check && rm -r "$dir"
 ```
 
 ### Restore production
 
-This replaces the production database with the backup. The API is down until it's done.
+The backup goes into a new database first, while the API keeps running. Only once it's complete does the API switch to it, and the current database stays until the API works on the restored one. Copy the dump to the host, where only `ubuntu` can read it, and sign in:
 
 ```bash
-$ scp latest.dump ubuntu@<ip>:
+$ scp "$dir/latest.dump" ubuntu@<ip>:
 $ ssh ubuntu@<ip>
 $ cd /opt/universiteams
-$ docker compose -p universiteams -f docker-compose.prod.yml stop app
-$ docker compose -p universiteams -f docker-compose.prod.yml exec -T postgres sh -c \
-    'dropdb --force -U "$POSTGRES_USER" "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" "$POSTGRES_DB" &&
-     pg_restore --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < ~/latest.dump
-$ docker compose -p universiteams -f docker-compose.prod.yml start app
-$ rm ~/latest.dump
+$ dc() { docker compose -p universiteams -f docker-compose.prod.yml "$@"; }
 ```
+
+1. Restore into a database named `restored`. If this fails, production hasn't changed: drop `restored` and stop here.
+
+   ```bash
+   $ dc exec -T postgres sh -c 'createdb -U "$POSTGRES_USER" restored &&
+       pg_restore --exit-on-error --single-transaction --no-owner -U "$POSTGRES_USER" -d restored' < ~/latest.dump
+   ```
+
+2. Stop the API, swap the two databases in one transaction (the current one becomes `previous`), and start the API:
+
+   ```bash
+   $ dc stop app
+   $ dc exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d postgres -v ON_ERROR_STOP=1 --single-transaction \
+       -c "ALTER DATABASE \"$POSTGRES_DB\" RENAME TO previous" -c "ALTER DATABASE restored RENAME TO \"$POSTGRES_DB\""'
+   $ dc start app
+   ```
+
+   The swap renames both databases or neither, so if it fails, for example while a backup is reading the database, run it again before starting the API.
+
+3. Wait until `dc ps app` shows the API `healthy` and <https://api.universiteams.com/docs> loads. If it doesn't, swap back the same way: stop the API, rename `"$POSTGRES_DB"` to `restored` and `previous` to `"$POSTGRES_DB"`, then start it.
+
+4. Once it works, delete the previous database and the dump:
+
+   ```bash
+   $ dc exec -T postgres sh -c 'dropdb -U "$POSTGRES_USER" previous' && rm ~/latest.dump
+   ```
 
 ## Replacing the instance
 
