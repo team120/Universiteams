@@ -120,6 +120,12 @@
         groups: docker
         append: true
 
+    # SSH sessions get the user's groups when the connection opens, and ControlPersist
+    # keeps it open for the next run: without a new one, a deploy right after this
+    # play can't reach Docker on a fresh host.
+    - name: Reconnect so that the docker group applies
+      ansible.builtin.meta: reset_connection
+
     - name: Authorize SSH keys for ubuntu
       ansible.posix.authorized_key:
         user: ubuntu

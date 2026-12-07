@@ -35,7 +35,7 @@ $ ssh-keyscan -t ed25519 <ip> 2>/dev/null | ssh-keygen -lf -
 If both show the same `SHA256:` fingerprint, add the key, and use the same line as the `SERVER_SSH_KNOWN_HOSTS` secret:
 
 ```bash
-$ ssh-keyscan -t ed25519 <ip> 2>/dev/null >> ~/.ssh/known_hosts
+$ ssh-keyscan -t ed25519 <ip> 2>/dev/null | grep -v '^#' >> ~/.ssh/known_hosts
 $ oci compute console-history delete --instance-console-history-id "$HISTORY" --force
 ```
 
