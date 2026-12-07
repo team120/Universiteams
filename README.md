@@ -130,9 +130,18 @@ On any other ref, such as a manual run on a branch, it pushes only the sha tag a
 
 ### Infrastructure
 
-Production runs on an Oracle Cloud (OCI) Always Free Ampere A1 VM in `ca-montreal-1`. [`terraform/README.md`](terraform/README.md) is the runbook to provision it and to check that it stays free.
+Production runs on an Oracle Cloud (OCI) Always Free Ampere A1 VM in `ca-montreal-1`, with its database and certificates on a separate block volume. Two runbooks cover it:
+
+- [`terraform/README.md`](terraform/README.md): provision the VM, its network and volume, and check that it stays free.
+- [`ansible/README.md`](ansible/README.md): configure the host, deploy a version and roll back.
+
+### Deploying
+
+Pushing a release tag such as `v1.9.0` builds the image and deploys it with Ansible. To deploy by hand, or to roll back to an older version, see [`ansible/README.md`](ansible/README.md).
 
 ### Setup and Running the app
+
+`make prod` builds the image for this machine and runs the production stack locally, with its data in `.prod-data/` (the server keeps it on the data volume). It needs a `docker.prod.env`, made with `./create-env-file.sh ENV=prod ...`.
 
 ```bash
 $ make prod
@@ -145,7 +154,8 @@ $ make prod
 ### Teardown
 
 ```bash
-$ make down-pd
+$ make down-pd    # keeps .prod-data
+$ make clean-pd   # also deletes .prod-data
 ```
 
 ## Test
@@ -236,6 +246,7 @@ Dependabot version-update PRs are paused (`open-pull-requests-limit: 0` in `.git
 | :gear: Traefik                     | HTTP reverse proxy and load balancer                          |
 | :whale: Docker                     | Separates the app from the infrastructure with containers     |
 | :cloud: Terraform                  | Infrastructure as code tool to manage the infra in any cloud  |
+| :wrench: Ansible                   | Configures the production host and deploys each release       |
 | :earth_americas: Oracle Cloud      | OCI Always Free Ampere A1 (arm64) VM that hosts production    |
 
 ## Authors

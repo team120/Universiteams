@@ -76,3 +76,11 @@ typings/
 *.tfstate.*
 *.tfvars
 terraform/backend.hcl
+
+# ansible (make ansible) and ansible-lint's cache
+ansible/.venv
+ansible/collections
+ansible/.ansible
+
+# Data of the local prod stack (make prod)
+.prod-data

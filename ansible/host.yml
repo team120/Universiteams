@@ -1,0 +1,171 @@
+---
+# Configures the API host in place. Safe to rerun: a second run changes nothing.
+# Run with `make host` (see README).
+- name: Configure the API host
+  hosts: all
+  become: true
+
+  handlers:
+    - name: Restart Docker
+      ansible.builtin.systemd_service:
+        name: docker
+        state: restarted
+        daemon_reload: true
+
+    - name: Reload SSH
+      ansible.builtin.systemd_service:
+        name: ssh
+        state: reloaded
+
+  tasks:
+    - name: Wait for the data volume
+      ansible.builtin.wait_for:
+        path: "{{ data_device }}"
+        timeout: 300
+
+    # Does nothing when the volume already has a filesystem, so data is never wiped.
+    - name: Create the data filesystem if the volume is blank
+      community.general.filesystem:
+        dev: "{{ data_device }}"
+        fstype: ext4
+        opts: -L {{ data_label }}
+
+    - name: Mount the data volume
+      ansible.posix.mount:
+        path: "{{ data_dir }}"
+        src: LABEL={{ data_label }}
+        fstype: ext4
+        opts: defaults,nofail
+        state: mounted
+
+    # The Postgres entrypoint makes its directory its own; mode 0700 is what it sets too.
+    - name: Create the data directories
+      ansible.builtin.file:
+        path: "{{ data_dir }}/{{ item }}"
+        state: directory
+        mode: "0700"
+      loop:
+        - postgres
+        - letsencrypt
+
+    - name: Add Docker's apt key
+      ansible.builtin.get_url:
+        url: https://download.docker.com/linux/ubuntu/gpg
+        dest: /etc/apt/keyrings/docker.asc
+        checksum: sha256:1500c1f56fa9e26b9b8f42452a553675796ade0807cdce11975eb98170b3a570
+        mode: "0644"
+
+    - name: Add Docker's apt repository
+      ansible.builtin.deb822_repository:
+        name: docker
+        types: deb
+        uris: https://download.docker.com/linux/ubuntu
+        suites: "{{ ansible_facts['distribution_release'] }}"
+        components: stable
+        architectures: "{{ 'arm64' if ansible_facts['architecture'] == 'aarch64' else 'amd64' }}"
+        signed_by: /etc/apt/keyrings/docker.asc
+
+    # Refreshes the cache on every run: a cache fetched before the repository was added
+    # doesn't list Docker's packages. With packages to install, a refresh alone doesn't
+    # count as a change.
+    - name: Install the pinned Docker Engine and compose plugin
+      ansible.builtin.apt:
+        name: "{{ docker_packages }}"
+        update_cache: true
+        allow_change_held_packages: true
+
+    # unattended-upgrades only installs from Ubuntu's archives, but a manual
+    # `apt upgrade` would still move Docker off the pinned version.
+    - name: Hold Docker at the pinned version
+      ansible.builtin.dpkg_selections:
+        name: "{{ item.split('=') | first }}"
+        selection: hold
+      loop: "{{ docker_packages }}"
+
+    - name: Create the Docker configuration directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: "0755"
+      loop:
+        - /etc/docker
+        - /etc/systemd/system/docker.service.d
+
+    - name: Rotate container logs
+      ansible.builtin.copy:
+        dest: /etc/docker/daemon.json
+        content: "{{ docker_daemon_config | to_nice_json }}\n"
+        mode: "0644"
+      notify: Restart Docker
+
+    # Without the mount, Docker doesn't start, so no container writes to the boot disk.
+    - name: Start Docker only once the data volume is mounted
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/docker.service.d/data-mount.conf
+        content: |
+          [Unit]
+          RequiresMountsFor={{ data_dir }}
+        mode: "0644"
+      notify: Restart Docker
+
+    - name: Enable Docker
+      ansible.builtin.systemd_service:
+        name: docker
+        enabled: true
+        state: started
+
+    - name: Let ubuntu use Docker
+      ansible.builtin.user:
+        name: ubuntu
+        groups: docker
+        append: true
+
+    - name: Authorize SSH keys for ubuntu
+      ansible.posix.authorized_key:
+        user: ubuntu
+        key: "{{ item }}"
+      loop: "{{ ssh_authorized_keys }}"
+
+    - name: Revoke SSH keys for ubuntu
+      ansible.posix.authorized_key:
+        user: ubuntu
+        key: "{{ item }}"
+        state: absent
+      loop: "{{ ssh_revoked_keys }}"
+
+    # Read before Ubuntu's 60-cloudimg-settings.conf; sshd keeps the first value it reads.
+    - name: Turn off SSH password and root login
+      ansible.builtin.copy:
+        dest: /etc/ssh/sshd_config.d/10-universiteams.conf
+        content: |
+          PasswordAuthentication no
+          KbdInteractiveAuthentication no
+          PermitRootLogin no
+        mode: "0644"
+        validate: /usr/sbin/sshd -t -f %s
+      notify: Reload SSH
+
+    - name: Install unattended-upgrades
+      ansible.builtin.apt:
+        name: unattended-upgrades
+        cache_valid_time: 3600
+
+    - name: Enable unattended upgrades
+      ansible.builtin.copy:
+        dest: /etc/apt/apt.conf.d/20auto-upgrades
+        content: |
+          APT::Periodic::Update-Package-Lists "1";
+          APT::Periodic::Unattended-Upgrade "1";
+        mode: "0644"
+
+    - name: Reboot after updates that need it
+      ansible.builtin.copy:
+        dest: /etc/apt/apt.conf.d/52universiteams-reboot
+        content: |
+          Unattended-Upgrade::Automatic-Reboot "true";
+          Unattended-Upgrade::Automatic-Reboot-Time "{{ unattended_reboot_time }}";
+        mode: "0644"
+
+    # Docker publishes Traefik's ports through FORWARD, not INPUT, and the OCI security
+    # list is the perimeter. iptables is deliberately left alone: never run
+    # `netfilter-persistent save` or `reload` here, it would wipe Docker's rules.

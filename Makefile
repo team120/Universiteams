@@ -13,11 +13,16 @@ help: Makefile
 build-dev:
 	- docker compose -p dev -f docker-compose.dev.yml build
 
-## build-prod: Build app image using prod config
-build-prod:
-	- docker compose -p dev -f docker-compose.prod.yml build
-
 TAG ?= latest
+
+# The local prod stack keeps its data in .prod-data (gitignored), the way the server uses
+# its data volume.
+PROD_DATA_DIR := $(CURDIR)/.prod-data
+PROD_COMPOSE = DATA_DIR=$(PROD_DATA_DIR) API_TAG=$(TAG) docker compose -p prod -f docker-compose.prod.yml
+
+.PHONY: build-prod
+## build-prod: Build the prod image for this machine's platform (same as make image)
+build-prod: image
 
 .PHONY: image
 ## image: Build the prod image for this machine's platform and load it into Docker (TAG=x.y.z, default latest)
@@ -34,33 +39,34 @@ dev:
 	- docker compose -p dev -f docker-compose.dev.yml build
 	- docker compose -p dev -f docker-compose.dev.yml up --detach --remove-orphans
 
-## prod: Bootstrap prod environment
-prod:
-	- docker compose -p prod -f docker-compose.prod.yml build
-	- docker compose -p prod -f docker-compose.prod.yml up --detach --remove-orphans
+## prod: Bootstrap prod environment, with its data in .prod-data
+prod: build-prod
+	mkdir -p $(PROD_DATA_DIR)/postgres $(PROD_DATA_DIR)/letsencrypt
+	$(PROD_COMPOSE) up --detach --remove-orphans
 
 ## down-dv: Tear down dev environment without deleting data volumes
 down-dv:
 	- docker compose -p dev -f docker-compose.dev.yml down
 	- sudo rm -rf dist
 
-## down-pd: Tear down prod environment without deleting data volumes
+## down-pd: Tear down prod environment without deleting its data
 down-pd:
-	docker compose -p prod -f docker-compose.prod.yml down
+	$(PROD_COMPOSE) down
 
 ## clean-dv: Stop and remove both containers and data volumes from dev environment
 clean-dv:
 	- docker compose -p dev -f docker-compose.dev.yml down -v
 	- sudo rm -rf dist
 
-## clean-pd: Stop and remove both containers and data volumes from prod environment
+## clean-pd: Stop and remove both containers and data from prod environment
 clean-pd:
-	docker compose -p prod -f docker-compose.prod.yml down -v
+	$(PROD_COMPOSE) down -v
+	- sudo rm -rf $(PROD_DATA_DIR)
 
 ## wipe: Erase universiteams service image
 wipe:
 	- docker compose -p dev -f docker-compose.dev.yml down
-	- docker compose -p prod -f docker-compose.prod.yml down
+	- $(PROD_COMPOSE) down
 	- docker image rm -f $(shell docker image ls --filter label=org.opencontainers.image.vendor=universiteams -q)
 
 .PHONY: test
@@ -115,3 +121,36 @@ lint-check:
 format-check:
 	docker compose -p test -f docker-compose.test.yml run --build --rm --no-deps test npm run format:check
 
+# ansible-core needs Python 3.13 or later on this machine: the first of these found.
+PYTHON ?= $(firstword $(shell command -v python3.14 python3.13 python3 2>/dev/null))
+ANSIBLE_PLAYBOOK = ANSIBLE_CONFIG=ansible/ansible.cfg ansible/.venv/bin/ansible-playbook
+# The production host, from Terraform's output. Override with INVENTORY=<ip>,
+INVENTORY ?= $(shell terraform -chdir=terraform output -raw ansible_inventory 2>/dev/null)
+
+.PHONY: ansible
+## ansible:   Install the pinned Ansible and its collections in ansible/.venv (PYTHON=python3.13+)
+ansible:
+	@$(PYTHON) -c 'import sys; sys.exit(sys.version_info < (3, 13))' || { echo "ansible-core needs Python 3.13+: make ansible PYTHON=python3.13"; exit 1; }
+	$(PYTHON) -m venv ansible/.venv
+	ansible/.venv/bin/pip install --quiet -r ansible/requirements-lint.txt
+	ansible/.venv/bin/ansible-galaxy collection install -r ansible/requirements.yml -p ansible/collections
+
+.PHONY: ansible-lint
+## ansible-lint:   Lint the playbooks (as CI does)
+ansible-lint:
+	cd ansible && PATH="$$PWD/.venv/bin:$$PATH" ansible-lint
+
+.PHONY: host
+## host:  Configure the production host (INVENTORY=<ip>, defaults to terraform output)
+host:
+	@test -n "$(INVENTORY)" || { echo "No host: run terraform apply, or pass INVENTORY=<ip>,"; exit 1; }
+	$(ANSIBLE_PLAYBOOK) -i "$(INVENTORY)" ansible/host.yml
+
+ENV_FILE ?= docker.prod.env
+
+.PHONY: deploy
+## deploy:  Deploy API_TAG=x.y.z to the production host, with the app settings in ENV_FILE (default docker.prod.env)
+deploy:
+	@test -n "$(API_TAG)" || { echo "Pass the image tag: make deploy API_TAG=1.9.0"; exit 1; }
+	@test -n "$(INVENTORY)" || { echo "No host: run terraform apply, or pass INVENTORY=<ip>,"; exit 1; }
+	$(ANSIBLE_PLAYBOOK) -i "$(INVENTORY)" ansible/deploy.yml -e api_tag=$(API_TAG) -e prod_env_file=$(abspath $(ENV_FILE))
