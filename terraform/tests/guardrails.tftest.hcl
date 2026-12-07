@@ -1,27 +1,9 @@
-# Plans against a mocked OCI provider: no credentials or network access needed.
-# Run with `terraform test` from terraform/.
+# Cost guardrails: the defaults stay within Always Free and larger sizes fail at plan.
+# Every test file plans against a mocked OCI provider: no credentials or network
+# access needed. Run `terraform test` from terraform/.
 
 mock_provider "oci" {
-  override_data {
-    target = data.oci_identity_availability_domains.this
-    values = {
-      availability_domains = [{ name = "test:CA-MONTREAL-1-AD-1" }]
-    }
-  }
-
-  override_data {
-    target = data.oci_identity_region_subscriptions.this
-    values = {
-      region_subscriptions = [{ region_name = "ca-montreal-1", is_home_region = true }]
-    }
-  }
-
-  override_data {
-    target = data.oci_core_images.ubuntu
-    values = {
-      images = [{ id = "ocid1.image.oc1.ca-montreal-1.test" }]
-    }
-  }
+  source = "./tests/mocks"
 }
 
 variables {
@@ -76,13 +58,15 @@ run "defaults_stay_within_always_free" {
   assert {
     condition = oci_limits_quota.always_free.compartment_id == var.tenancy_ocid && oci_limits_quota.always_free.statements == tolist([
       "zero compute-core quotas in tenancy",
-      "set compute-core quota standard-a1-core-count to 2 in tenancy",
+      "set compute-core quota standard-a1-core-count to 2 in tenancy where request.region = ca-montreal-1",
       "zero compute-memory quotas in tenancy",
-      "set compute-memory quota standard-a1-memory-count to 12 in tenancy",
-      "set block-storage quota total-storage-gb to 200 in tenancy",
-      "set block-storage quota backup-count to 5 in tenancy",
+      "set compute-memory quota standard-a1-memory-count to 12 in tenancy where request.region = ca-montreal-1",
+      "set block-storage quota total-storage-gb to 0 in tenancy",
+      "set block-storage quota total-storage-gb to 200 in tenancy where request.region = ca-montreal-1",
+      "set block-storage quota backup-count to 0 in tenancy",
+      "set block-storage quota backup-count to 5 in tenancy where request.region = ca-montreal-1",
     ])
-    error_message = "The tenancy quota must allow only the Always Free compute and block storage."
+    error_message = "The tenancy quota must allow only the Always Free compute and block storage, in the home region only."
   }
 
   assert {

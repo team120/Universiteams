@@ -15,7 +15,7 @@ The tenancy is on Pay As You Go, so anything beyond the [Always Free limits](htt
 | :-------- | :----------- |
 | Variable validations: `ocpus` ≤ 2, `memory_in_gbs` ≤ 12 | `terraform plan` |
 | Preconditions: boot + data volume ≤ 200 GB, region is the home region | `terraform plan` |
-| Tenancy quota `universiteams-always-free`: no compute cores except 2 A1 cores and 12 GB of A1 memory, 200 GB of block storage, 5 volume backups | Any create or resize in the tenancy, from Terraform, the console or the CLI |
+| Tenancy quota `universiteams-always-free`: no compute or block storage outside the home region; in it, only 2 A1 cores and 12 GB of A1 memory, 200 GB of block storage and 5 volume backups | Any create or resize in the tenancy, from Terraform, the console or the CLI |
 | Budget `universiteams-tenancy`: 1 a month, emails on actual spend at 1% and forecast spend at 100% | Within a day of any spend |
 
 ## 1. OCI CLI and API key
@@ -76,12 +76,14 @@ Anything else, such as another shape, a load balancer or a database, isn't free.
 terraform apply
 ```
 
-A1 capacity is often short. Oracle then fails the instance with `Out of host capacity` and Terraform keeps everything else it created. Once you've reviewed the plan, this loop retries every 5 minutes until the instance is created, and stops on any other error:
+A1 capacity is often short. Oracle then fails the instance with `Out of host capacity` and Terraform keeps everything else it created. Once you've reviewed the plan, this loop retries every 5 minutes until the instance is created. It stops as soon as any error isn't a capacity error:
 
 ```bash
 log=$(mktemp)
 until terraform apply -auto-approve -input=false -no-color > "$log" 2>&1; do
-  grep -q 'Out of host capacity' "$log" || break
+  # Retry only if there are errors and each one is about capacity.
+  awk '/^Error: / { n++ } /Out of host capacity/ { capacity[n] = 1 }
+       END { for (i = 1; i <= n; i++) if (!capacity[i]) exit 1; exit n == 0 }' "$log" || break
   echo "$(date '+%H:%M') no A1 capacity, retrying in 5 minutes"
   sleep 300
 done
@@ -118,4 +120,4 @@ In Porkbun, open **Domain Management** → `universiteams.com` → **DNS**, and 
 - **Ubuntu images**: a newer image doesn't replace the instance either. The host is kept up to date in place (#283).
 - **Replacing the instance**: `terraform apply -replace=oci_core_instance.api` moves the reserved IP and the data volume to the new instance; then configure it again with Ansible. The old instance is terminated first, so if A1 capacity is short, the host is down until the retry loop succeeds. The host key changes, so update `SERVER_SSH_KNOWN_HOSTS`.
 - **Destroying**: the data volume has `prevent_destroy`, so `terraform destroy` stops. Back up the database first; then remove `prevent_destroy` to tear everything down, quota and budget included.
-- **Tests**: `terraform test` plans the configuration against a mocked provider and checks the guardrails. It needs no credentials; CI runs it with `fmt -check` and `validate`.
+- **Tests**: `terraform test` runs the configuration against a mocked provider: the cost guardrails, the network rules, and that a new image or new keys don't change the instance. It needs no credentials; CI runs it with `fmt -check` and `validate`.
