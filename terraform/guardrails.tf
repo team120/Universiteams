@@ -7,6 +7,7 @@
 # allowance is granted in the home region only. Each allowance applies per region and
 # availability domain, so without the region condition every region the tenancy
 # subscribes to would get one. Montreal has a single availability domain.
+# A1 launches count against both the per-AD and the regional A1 limits, so both get it.
 resource "oci_limits_quota" "always_free" {
   compartment_id = var.tenancy_ocid
   name           = "${local.name}-always-free"
@@ -15,8 +16,10 @@ resource "oci_limits_quota" "always_free" {
   statements = [
     "zero compute-core quotas in tenancy",
     "set compute-core quota standard-a1-core-count to ${local.always_free.a1_ocpus} in tenancy where request.region = ${local.home_region}",
+    "set compute-core quota standard-a1-core-regional-count to ${local.always_free.a1_ocpus} in tenancy where request.region = ${local.home_region}",
     "zero compute-memory quotas in tenancy",
     "set compute-memory quota standard-a1-memory-count to ${local.always_free.a1_memory_gbs} in tenancy where request.region = ${local.home_region}",
+    "set compute-memory quota standard-a1-memory-regional-count to ${local.always_free.a1_memory_gbs} in tenancy where request.region = ${local.home_region}",
     "set block-storage quota total-storage-gb to 0 in tenancy",
     "set block-storage quota total-storage-gb to ${local.always_free.block_storage_gbs} in tenancy where request.region = ${local.home_region}",
     "set block-storage quota backup-count to 0 in tenancy",

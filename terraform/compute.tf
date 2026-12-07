@@ -1,9 +1,9 @@
-# Newest Canonical Ubuntu 24.04 build for the A1 (aarch64) shape. A newer build only
+# Newest Canonical Ubuntu 26.04 LTS build for the A1 (aarch64) shape. A newer build only
 # applies when the instance is replaced (see ignore_changes below).
 data "oci_core_images" "ubuntu" {
   compartment_id           = var.tenancy_ocid
   operating_system         = "Canonical Ubuntu"
-  operating_system_version = "24.04"
+  operating_system_version = "26.04"
   shape                    = local.shape
   state                    = "AVAILABLE"
   sort_by                  = "TIMECREATED"
@@ -58,7 +58,7 @@ resource "oci_core_instance" "api" {
 
     precondition {
       condition     = length(data.oci_core_images.ubuntu.images) > 0
-      error_message = "No Canonical Ubuntu 24.04 image for ${local.shape} in ${var.region}."
+      error_message = "No Canonical Ubuntu 26.04 image for ${local.shape} in ${var.region}."
     }
   }
 }

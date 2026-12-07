@@ -2,7 +2,7 @@
 
 Terraform provisions the production host on Oracle Cloud Infrastructure, in the tenancy's home region `ca-montreal-1`:
 
-- an Ampere A1 VM (`VM.Standard.A1.Flex`, 2 OCPU, 12 GB, Ubuntu 24.04) with a reserved public IP;
+- an Ampere A1 VM (`VM.Standard.A1.Flex`, 2 OCPU, 12 GB, Ubuntu 26.04 LTS) with a reserved public IP;
 - a 50 GB data volume for Postgres and the certificates;
 - the network: a VCN, an internet gateway, a public subnet and the security list, which only opens 22, 80 and 443;
 - cost guardrails for the whole tenancy: a quota and a budget.

@@ -35,12 +35,12 @@ run "new_image_and_keys_keep_the_instance" {
   override_data {
     target = data.oci_core_images.ubuntu
     values = {
-      images = [{ id = "ocid1.image.oc1.ca-montreal-1.ubuntu-2404-b" }]
+      images = [{ id = "ocid1.image.oc1.ca-montreal-1.ubuntu-2604-b" }]
     }
   }
 
   assert {
-    condition     = oci_core_instance.api.source_details[0].source_id == "ocid1.image.oc1.ca-montreal-1.ubuntu-2404-a"
+    condition     = oci_core_instance.api.source_details[0].source_id == "ocid1.image.oc1.ca-montreal-1.ubuntu-2604-a"
     error_message = "A newer image must not change the instance."
   }
 

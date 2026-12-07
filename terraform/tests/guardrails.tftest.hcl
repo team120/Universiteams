@@ -31,6 +31,11 @@ run "defaults_stay_within_always_free" {
   }
 
   assert {
+    condition     = data.oci_core_images.ubuntu.operating_system == "Canonical Ubuntu" && data.oci_core_images.ubuntu.operating_system_version == "26.04" && data.oci_core_images.ubuntu.shape == "VM.Standard.A1.Flex"
+    error_message = "The instance must boot the full Ubuntu 26.04 LTS image for the A1 shape."
+  }
+
+  assert {
     condition     = keys(oci_core_instance.api.metadata) == tolist(["ssh_authorized_keys"])
     error_message = "The instance metadata must only carry SSH keys: no user_data."
   }
@@ -59,8 +64,10 @@ run "defaults_stay_within_always_free" {
     condition = oci_limits_quota.always_free.compartment_id == var.tenancy_ocid && oci_limits_quota.always_free.statements == tolist([
       "zero compute-core quotas in tenancy",
       "set compute-core quota standard-a1-core-count to 2 in tenancy where request.region = ca-montreal-1",
+      "set compute-core quota standard-a1-core-regional-count to 2 in tenancy where request.region = ca-montreal-1",
       "zero compute-memory quotas in tenancy",
       "set compute-memory quota standard-a1-memory-count to 12 in tenancy where request.region = ca-montreal-1",
+      "set compute-memory quota standard-a1-memory-regional-count to 12 in tenancy where request.region = ca-montreal-1",
       "set block-storage quota total-storage-gb to 0 in tenancy",
       "set block-storage quota total-storage-gb to 200 in tenancy where request.region = ca-montreal-1",
       "set block-storage quota backup-count to 0 in tenancy",
