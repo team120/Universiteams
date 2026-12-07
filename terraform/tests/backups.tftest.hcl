@@ -22,9 +22,9 @@ run "host_can_only_create_backups" {
   assert {
     condition = oci_identity_policy.backups.statements == tolist([
       "Allow dynamic-group universiteams-api to manage objects in compartment id ${oci_identity_compartment.universiteams.id} where all {target.bucket.name = 'universiteams-backups', request.permission = 'OBJECT_CREATE'}",
-      "Allow service objectstorage-ca-montreal-1 to manage object-family in compartment id ${oci_identity_compartment.universiteams.id}",
+      "Allow service objectstorage-ca-montreal-1 to manage object-family in compartment id ${oci_identity_compartment.universiteams.id} where all {target.bucket.name = 'universiteams-backups', any {request.permission = 'BUCKET_INSPECT', request.permission = 'BUCKET_READ', request.permission = 'OBJECT_INSPECT', request.permission = 'OBJECT_DELETE'}}",
     ])
-    error_message = "The host must only create objects in the backups bucket, and Object Storage must be allowed to delete old ones."
+    error_message = "The host must only create objects in the backups bucket, and Object Storage must only be allowed to find and delete old ones there."
   }
 
   assert {

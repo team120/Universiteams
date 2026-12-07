@@ -55,6 +55,8 @@ resource "oci_identity_policy" "backups" {
     # Create only: the host can't list, read, overwrite or delete a backup, so whoever
     # takes over the host can't destroy the ones already uploaded.
     "Allow dynamic-group ${oci_identity_dynamic_group.api.name} to manage objects in compartment id ${oci_identity_compartment.universiteams.id} where all {target.bucket.name = '${oci_objectstorage_bucket.backups.name}', request.permission = 'OBJECT_CREATE'}",
-    "Allow service objectstorage-${var.region} to manage object-family in compartment id ${oci_identity_compartment.universiteams.id}",
+    # Only what a rule that deletes objects in this bucket needs: Oracle's permission
+    # list for lifecycle rules, without tiering and object versions, which aren't used.
+    "Allow service objectstorage-${var.region} to manage object-family in compartment id ${oci_identity_compartment.universiteams.id} where all {target.bucket.name = '${oci_objectstorage_bucket.backups.name}', any {request.permission = 'BUCKET_INSPECT', request.permission = 'BUCKET_READ', request.permission = 'OBJECT_INSPECT', request.permission = 'OBJECT_DELETE'}}",
   ]
 }
