@@ -141,10 +141,10 @@ On any other ref, such as a manual run on a branch, it pushes only the sha tag a
 
 ### Infrastructure
 
-Production runs on an Oracle Cloud (OCI) Always Free Ampere A1 VM in `ca-montreal-1`, with its database and certificates on a separate block volume. Two runbooks cover it:
+Production runs on an Oracle Cloud (OCI) Always Free Ampere A1 VM in `ca-montreal-1`, with its database and certificates on a separate block volume and a nightly database backup in Object Storage. Two runbooks cover it:
 
 - [`terraform/README.md`](terraform/README.md): provision the VM, its network and volume, and check that it stays free.
-- [`ansible/README.md`](ansible/README.md): configure the host, deploy a version and roll back.
+- [`ansible/README.md`](ansible/README.md): configure the host, deploy a version, roll back, and back up and restore the database.
 
 ### Deploying
 

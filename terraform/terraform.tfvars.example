@@ -17,3 +17,4 @@ budget_alert_email = "you@example.com"
 # memory_in_gbs       = 12
 # boot_volume_gb      = 50
 # data_volume_gb      = 50
+# backup_retention_days = 30

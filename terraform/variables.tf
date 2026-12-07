@@ -1,5 +1,5 @@
 variable "tenancy_ocid" {
-  description = "OCID of the tenancy (the root compartment). The compartment, quota and budget are created in it."
+  description = "OCID of the tenancy (the root compartment). The compartment, quota, budget and dynamic group are created in it."
   type        = string
 
   validation {
@@ -92,5 +92,16 @@ variable "budget_alert_email" {
   validation {
     condition     = can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", var.budget_alert_email))
     error_message = "budget_alert_email must be an email address."
+  }
+}
+
+variable "backup_retention_days" {
+  description = "Days Object Storage keeps each database backup before deleting it."
+  type        = number
+  default     = 30
+
+  validation {
+    condition     = var.backup_retention_days >= 1 && floor(var.backup_retention_days) == var.backup_retention_days
+    error_message = "backup_retention_days must be a whole number of days, at least 1."
   }
 }

@@ -5,6 +5,7 @@ Terraform provisions the production host on Oracle Cloud Infrastructure, in the 
 - an Ampere A1 VM (`VM.Standard.A1.Flex`, 2 OCPU, 12 GB, Ubuntu 26.04 LTS) with a reserved public IP;
 - a 50 GB data volume for Postgres and the certificates;
 - the network: a VCN, an internet gateway, a public subnet and the security list, which only opens 22, 80 and 443;
+- a private `universiteams-backups` bucket for the nightly database backups, which deletes each one after `backup_retention_days` (30 by default), and the dynamic group and policy that let the host upload to it and do nothing else (see [`../ansible/README.md`](../ansible/README.md#backups));
 - cost guardrails for the whole tenancy: a quota and a budget.
 
 It doesn't configure the host. Ansible does that ([#283](https://github.com/team120/Universiteams/issues/283)).
@@ -112,6 +113,7 @@ In Porkbun, open **Domain Management** → `universiteams.com` → **DNS**, and 
 - The instance and the volumes are labeled **Always Free** on their details pages in the console.
 - **Billing & Cost Management** → **Cost Analysis**, filtered by the `universiteams` compartment, shows 0 after 24 to 48 hours. Unfiltered, it covers the whole tenancy.
 - **Governance & Administration** → **Limits, Quotas and Usage** shows usage against the quota.
+- Always Free includes 20 GB of Object Storage, shared by the state and backups buckets. A bucket's details page shows its approximate size.
 - The budget emails `budget_alert_email` on any actual spend, or when spend is forecast for the month.
 
 ## Day 2
@@ -119,5 +121,5 @@ In Porkbun, open **Domain Management** → `universiteams.com` → **DNS**, and 
 - **SSH keys**: `ssh_public_keys` is only read when the instance is created; later changes are ignored, so they never replace it. Change `~/.ssh/authorized_keys` on the host instead.
 - **Ubuntu images**: a newer image doesn't replace the instance either. The host is kept up to date in place (#283).
 - **Replacing the instance**: `terraform apply -replace=oci_core_instance.api` moves the reserved IP and the data volume to the new instance; then configure it again with Ansible. The old instance is terminated first, so if A1 capacity is short, the host is down until the retry loop succeeds. The host key changes, so update `SERVER_SSH_KNOWN_HOSTS`.
-- **Destroying**: the data volume has `prevent_destroy`, so `terraform destroy` stops. Back up the database first; then remove `prevent_destroy` to tear everything down, quota and budget included.
-- **Tests**: `terraform test` runs the configuration against a mocked provider: the cost guardrails, the network rules, and that a new image or new keys don't change the instance. It needs no credentials; CI runs it with `fmt -check` and `validate`.
+- **Destroying**: the data volume and the backups bucket have `prevent_destroy`, so `terraform destroy` stops. Download the backups you want to keep first; then remove `prevent_destroy` to tear everything down, quota and budget included. A bucket must be empty before it can be deleted.
+- **Tests**: `terraform test` runs the configuration against a mocked provider: the cost guardrails, the network rules, that the host can only create backups, and that a new image or new keys don't change the instance. It needs no credentials; CI runs it with `fmt -check` and `validate`.

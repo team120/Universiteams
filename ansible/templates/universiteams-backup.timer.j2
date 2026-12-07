@@ -1,0 +1,11 @@
+# Managed by Ansible (host.yml).
+[Unit]
+Description=Back up the Universiteams database nightly
+
+[Timer]
+OnCalendar=*-*-* {{ backup_time }}:00 UTC
+# A backup missed while the host was off runs when it starts.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

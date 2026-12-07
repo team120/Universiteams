@@ -4,7 +4,7 @@ Terraform creates the production VM ([`../terraform/README.md`](../terraform/REA
 
 | Playbook | What it does | Run it |
 | :------- | :----------- | :----- |
-| `host.yml` | Formats the data volume if it's blank and mounts it at `/srv/data`; installs the pinned Docker Engine; rotates container logs; allows only key-based SSH; turns on unattended upgrades | `make host`, once per new instance and after changing `group_vars/all.yml`. A second run changes nothing. |
+| `host.yml` | Formats the data volume if it's blank and mounts it at `/srv/data`; installs the pinned Docker Engine; rotates container logs; allows only key-based SSH; turns on unattended upgrades; backs up the database nightly (below) | `make host`, once per new instance and after changing `host.yml` or `group_vars/all.yml`. A second run changes nothing. |
 | `deploy.yml` | Copies the compose file, the Traefik configuration and `docker.prod.env` to `/opt/universiteams`, then starts one version of the API and waits until every service is running | Only by the CD workflow: on each release tag, or by hand to roll back (below). It refuses to run anywhere else. |
 
 Settings shared by both are in `group_vars/all.yml`.
@@ -92,6 +92,71 @@ CD signs in as `ubuntu` with its own key, `universiteams-cd`. `host.yml` authori
 1. `ssh-keygen -t ed25519 -C universiteams-cd -N '' -f ~/.ssh/universiteams_cd_ed25519_new`
 2. Add the new public key to `ssh_authorized_keys`, move the old one to `ssh_revoked_keys`, and run `make host`.
 3. Put the new private key in the `SERVER_SSH_PRIVATE_KEY` secret.
+
+## Backups
+
+`host.yml` installs `universiteams-backup.timer`. Every day at 06:00 UTC (`backup_time`), or when the host starts if it was off at that time, the timer runs `universiteams-backup.service`, which:
+
+1. dumps the database with `pg_dump` inside the Postgres container, in its compressed custom format;
+2. reads the archive back with `pg_restore --list`, so a truncated dump isn't uploaded;
+3. uploads it to the `universiteams-backups` bucket as `universiteams-<UTC time>.dump`.
+
+The host signs in to OCI as itself (instance principal), so it holds no API key. It can only create objects in that bucket. It can't list, read, overwrite or delete them, so whoever takes over the host can't destroy the backups already uploaded. Object Storage deletes each backup after `backup_retention_days`, 30 by default (see the Terraform README).
+
+On the host:
+
+```bash
+$ systemctl list-timers universiteams-backup.timer   # next and last run
+$ journalctl -u universiteams-backup                 # what each run printed
+$ sudo systemctl start universiteams-backup          # back up now
+```
+
+When a dump or an upload fails, the service exits with an error and shows in `systemctl --failed` until a later run succeeds. The journal says why. Nothing alerts on it yet: that comes with observability ([#286](https://github.com/team120/Universiteams/issues/286)).
+
+### Get a backup
+
+The host can't read the backups, so download them on your machine, with the OCI CLI set up for Terraform. Names sort by time, so the last one is the newest:
+
+```bash
+$ oci os object list --bucket-name universiteams-backups --all --query 'data[].name'
+$ name=$(oci os object list --bucket-name universiteams-backups --all --query 'sort(data[].name)[-1]' --raw-output)
+$ oci os object get --bucket-name universiteams-backups --name "$name" --file latest.dump
+```
+
+### Check that a backup restores
+
+This restores the backup into a scratch database on your machine and starts the API on it, without touching production. Run it from the repo root: the scratch containers take the names `docker.test.env` expects.
+
+```bash
+$ docker network create restore-check
+$ docker run -d --name postgrestest --network restore-check --env-file docker.test.env postgres:18.7-alpine
+$ docker run -d --name redistest --network restore-check redis:8.8.5-alpine
+$ docker exec postgrestest sh -c 'until pg_isready -q -h 127.0.0.1; do sleep 1; done'
+$ docker exec -i postgrestest sh -c 'pg_restore --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < latest.dump
+$ docker run --rm --name restore-api --network restore-check --env-file docker.test.env -p 3000:3000 ghcr.io/team120/universiteams-api:<version>
+```
+
+Once it logs that it started, <http://localhost:3000/docs> loads, and logging in as a production user works. The dump holds production data, so delete everything afterwards:
+
+```bash
+$ docker rm -f postgrestest redistest && docker network rm restore-check && rm latest.dump
+```
+
+### Restore production
+
+This replaces the production database with the backup. The API is down until it's done.
+
+```bash
+$ scp latest.dump ubuntu@<ip>:
+$ ssh ubuntu@<ip>
+$ cd /opt/universiteams
+$ docker compose -p universiteams -f docker-compose.prod.yml stop app
+$ docker compose -p universiteams -f docker-compose.prod.yml exec -T postgres sh -c \
+    'dropdb --force -U "$POSTGRES_USER" "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" "$POSTGRES_DB" &&
+     pg_restore --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < ~/latest.dump
+$ docker compose -p universiteams -f docker-compose.prod.yml start app
+$ rm ~/latest.dump
+```
 
 ## Replacing the instance
 

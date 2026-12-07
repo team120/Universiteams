@@ -1,0 +1,14 @@
+# Managed by Ansible (host.yml).
+[Unit]
+Description=Back up the Universiteams database to Object Storage
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/universiteams-backup
+# The dump never leaves this service's own /tmp, which systemd deletes afterwards.
+PrivateTmp=true
+UMask=0077
+# A stuck dump or upload fails the unit instead of running forever.
+TimeoutStartSec=1h

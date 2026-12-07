@@ -41,3 +41,10 @@ override_data {
     ]
   }
 }
+
+override_data {
+  target = data.oci_objectstorage_namespace.this
+  values = {
+    namespace = "testnamespace"
+  }
+}

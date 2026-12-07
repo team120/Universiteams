@@ -182,6 +182,42 @@
           Unattended-Upgrade::Automatic-Reboot-Time "{{ unattended_reboot_time }}";
         mode: "0644"
 
+    - name: Install Python's venv module
+      ansible.builtin.apt:
+        name: python3-venv
+        cache_valid_time: 3600
+
+    # The backup uploads with it, signed in as the instance: no API key on the host.
+    - name: Install the pinned OCI CLI
+      ansible.builtin.pip:
+        name: oci-cli=={{ oci_cli_version }}
+        virtualenv: /opt/oci-cli
+        virtualenv_command: python3 -m venv
+
+    - name: Install the backup script
+      ansible.builtin.template:
+        src: universiteams-backup.sh.j2
+        dest: /usr/local/sbin/universiteams-backup
+        mode: "0755"
+
+    - name: Install the backup service and timer
+      ansible.builtin.template:
+        src: "{{ item }}.j2"
+        dest: /etc/systemd/system/{{ item }}
+        mode: "0644"
+      loop:
+        - universiteams-backup.service
+        - universiteams-backup.timer
+      register: backup_units
+
+    - name: Back up the database nightly
+      ansible.builtin.systemd_service:
+        name: universiteams-backup.timer
+        enabled: true
+        # A changed schedule applies once the timer restarts.
+        state: "{{ 'restarted' if backup_units is changed else 'started' }}"
+        daemon_reload: "{{ backup_units is changed }}"
+
     # Docker publishes Traefik's ports through FORWARD, not INPUT, and the OCI security
     # list is the perimeter. iptables is deliberately left alone: never run
     # `netfilter-persistent save` or `reload` here, it would wipe Docker's rules.

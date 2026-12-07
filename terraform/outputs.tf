@@ -20,3 +20,8 @@ output "ansible_inventory" {
   description = "Inventory for Ansible (#283): ansible-playbook -i \"$(terraform output -raw ansible_inventory)\"."
   value       = "${oci_core_public_ip.api.ip_address},"
 }
+
+output "backup_bucket" {
+  description = "Bucket that holds the nightly database backups (see ansible/README.md)."
+  value       = oci_objectstorage_bucket.backups.name
+}

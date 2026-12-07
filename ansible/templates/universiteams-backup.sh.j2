@@ -1,0 +1,32 @@
+#!/bin/bash
+# Dumps the database and uploads the archive to Object Storage, signed in as the
+# instance itself (instance principal). universiteams-backup.timer runs it nightly.
+# Managed by Ansible (host.yml).
+set -euo pipefail
+
+# deploy.yml's compose project.
+container=$(docker ps --quiet \
+    --filter label=com.docker.compose.project=universiteams \
+    --filter label=com.docker.compose.service=postgres)
+if [ -z "$container" ]; then
+    echo "The postgres container isn't running." >&2
+    exit 1
+fi
+
+dump=$(mktemp)
+trap 'rm -f "$dump"' EXIT
+
+# pg_dump's custom format is compressed, and pg_restore can restore all or part of it.
+docker exec "$container" sh -c \
+    'pg_dump --format=custom --username="$POSTGRES_USER" --dbname="$POSTGRES_DB"' > "$dump"
+# Reading the archive's table of contents catches a truncated dump before it's uploaded.
+docker exec -i "$container" pg_restore --list < "$dump" > /dev/null
+
+name="universiteams-$(date -u +%Y-%m-%dT%H%M%SZ).dump"
+# --force skips checking whether the name exists, which the host isn't allowed to do:
+# it can only create objects, so it can't overwrite one either.
+/opt/oci-cli/bin/oci os object put --auth instance_principal \
+    --bucket-name {{ backup_bucket }} --name "$name" --file "$dump" \
+    --force --no-multipart > /dev/null
+
+echo "Uploaded $name ($(stat --format=%s "$dump") bytes) to {{ backup_bucket }}."
