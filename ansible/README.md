@@ -136,7 +136,7 @@ $ docker exec -i postgrestest sh -c 'pg_restore --no-owner -U "$POSTGRES_USER" -
 $ docker run --rm --name restore-api --network restore-check --env-file docker.test.env -p 3000:3000 ghcr.io/team120/universiteams-api:<version>
 ```
 
-Once it logs that it started, <http://localhost:3000/docs> loads, and logging in as a production user works. The dump holds production data, so delete everything afterwards:
+Once it logs that it started, <http://localhost:3000/docs> loads, and logging in as a production user works. Stop it with Ctrl+C. The dump holds production data, so delete everything afterwards:
 
 ```bash
 $ docker rm -f postgrestest redistest && docker network rm restore-check && rm latest.dump

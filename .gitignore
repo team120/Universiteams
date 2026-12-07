@@ -84,3 +84,6 @@ ansible/.ansible
 
 # Data of the local prod stack (make prod)
 .prod-data
+
+# Database backups downloaded to restore (ansible/README.md)
+*.dump
