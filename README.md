@@ -96,6 +96,17 @@ User emails are private. Public endpoints (`GET /projects`, `GET /projects/:id`,
 $ make down-dv
 ```
 
+### Upgrading from Postgres 12
+
+Every environment runs Postgres 18. A dev database that Postgres 12 created doesn't start on it: the `postgres` container exits with `Error: in 18+, these Docker images are configured to store database data in a format which is compatible with "pg_ctlcluster"`. That database only holds seed data, so delete it, and the app seeds a new one at startup:
+
+```bash
+$ make clean-dv
+$ make dev
+```
+
+`make clean-pd` does the same for the local production stack's `.prod-data`. A dump of a Postgres 12 database doesn't restore cleanly on 18: its `unique_words` view and `to_simple_searchconfig` function keep their old definitions, which fail there.
+
 ## Production Environment
 
 ### Building images

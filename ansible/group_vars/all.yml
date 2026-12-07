@@ -3,6 +3,8 @@
 data_device: /dev/oracleoci/oraclevdb
 data_label: universiteams
 data_dir: /srv/data
+# The postgres user of the Alpine Postgres image, which owns the database's directory.
+postgres_uid: 70
 
 # Where deploy.yml puts the compose file, its .env and docker.prod.env.
 deploy_dir: /opt/universiteams
