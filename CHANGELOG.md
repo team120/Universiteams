@@ -2,6 +2,60 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v1.9.0] - 2026-12-07
+
+Relaunches production on Oracle Cloud (OCI) Always Free.
+
+### Features
+
+- Members comment on posts, anyone reads them (#271)
+- Members post in their project, anyone reads them (#269)
+- Add enrollment invitations (#216)
+- Fail fast at startup when a required env variable is missing (#274)
+
+### Fixes
+
+- Take the email sender address from EMAIL_USER instead of hardcoding it (#293)
+- Return 400 when renaming a project to a deleted project's name (#275)
+- Return 400 for a taken project name on create (#264)
+- Answer 403 when a logged-in user lacks the project role (#262)
+- Remove project and user links when deleting an interest (#260)
+- Sanitize join-request and invitation messages (#261)
+- Logout ends only the current session (#259)
+- Delete the token cookies on logout instead of emptying them (#258)
+- Answer 401 on verify-email for a deleted user (#257)
+- Answer 200 OK on logout (#256)
+- Build full-text queries from the search words, and bind the fuzzy term (#245)
+- Sort project pages before paginating, newest first by default (#243)
+- Stop exposing user emails on public project and user endpoints (#242)
+- Renew an expired access token on GET /auth/me (#226)
+- Parse cookie settings instead of passing env strings (#225)
+- Count only accepted enrollments and list sent invitations (#222)
+
+### Infrastructure
+
+- Upgrade Postgres from 12.8 to 18.7 (#297)
+- Configure the OCI host and deploy with Ansible (#291)
+- Provision OCI Always Free with Terraform (#290)
+- Remove New Relic (#289)
+- Build multi-arch images with docker-bake.hcl and publish them to GitHub Container Registry (#288)
+- Default dev cookies to lax and not Secure for the frontend's API proxy (#228)
+- Bump dev Traefik to v2.11 for Docker Engine 29 (#196)
+- Route Traefik to pgAdmin port 80 in dev (#204)
+- Remove the obsolete compose version key (#206)
+- Use uppercase AS in the Dockerfile dev stage (#208)
+
+### Maintenance
+
+- Pause Dependabot version-update PRs until the Phase 4 upgrades (#250)
+- Remove the deprecated baseUrl from tsconfig (#230)
+- Make lint and format checks read-only in CI, and stop echoing env secrets (#212)
+- Update retired GitHub Actions and use the gha build cache
+- Limit the Spanish-messages rule to the exceptions we throw (#273)
+- Ask Codex for exhaustive single-pass reviews (#219)
+- Add AGENTS.md with review guidelines and check-only Make targets (#214)
+- Document local env setup and add a dev env example (#210)
+
 ## [v1.8.1] - 2024-09-18
 
 - Fix project service update project method wrong relations management
