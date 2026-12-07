@@ -1,0 +1,155 @@
+---
+# Deploys one released version of the API. Only the CD workflow runs it: on a release tag,
+# or manually with a version to roll back (see README). It needs docker.prod.env in the
+# repo root, which CD writes with create-env-file.sh, and a host configured by host.yml.
+- name: Deploy the API
+  hosts: all
+  vars:
+    repo_dir: "{{ playbook_dir }}/.."
+    compose_file: docker-compose.prod.yml
+    app_image: ghcr.io/team120/universiteams-api
+    expected_services:
+      - app
+      - postgres
+      - redis
+      - reverse-proxy
+
+  tasks:
+    # One deploy path keeps deploys in order: GitHub runs one production job at a time,
+    # and a deploy from a laptop could overlap it. This guards against running it by
+    # mistake; SSH access is what actually limits who can change the host.
+    - name: Require the CD workflow
+      ansible.builtin.assert:
+        that: lookup('ansible.builtin.env', 'GITHUB_ACTIONS') == 'true'
+        fail_msg: >-
+          Deploys run only from the Universiteams CD workflow: push a release tag, or run
+          the workflow on the current release tag with the version to roll back to.
+        quiet: true
+
+    - name: Require a stable version to deploy
+      ansible.builtin.assert:
+        that: api_tag | default('') | string is match('^[0-9]+\.[0-9]+\.[0-9]+$')
+        fail_msg: "Pass a released version without the v, such as -e api_tag=1.9.0."
+        quiet: true
+
+    - name: Find docker.prod.env on the controller
+      ansible.builtin.stat:
+        path: "{{ repo_dir }}/docker.prod.env"
+      delegate_to: localhost
+      register: env_file
+
+    - name: Require docker.prod.env
+      ansible.builtin.assert:
+        that:
+          - env_file.stat.isreg | default(false)
+          - env_file.stat.readable
+        fail_msg: docker.prod.env must be a readable file in the repo root. Create it with create-env-file.sh.
+        quiet: true
+
+    - name: Find the data volume
+      ansible.builtin.stat:
+        path: "{{ data_device }}"
+      register: data_volume
+
+    # Compares devices, not just the mount point, so another filesystem mounted at
+    # data_dir can't hand Postgres the wrong database.
+    - name: Require the data volume to be mounted
+      ansible.builtin.assert:
+        that: data_volume.stat.lnk_source | default(data_device) in data_dir_devices
+        fail_msg: "{{ data_device }} isn't mounted at {{ data_dir }}. Run host.yml, or check the volume attachment."
+        quiet: true
+      vars:
+        data_dir_devices: "{{ ansible_facts['mounts'] | selectattr('mount', 'equalto', data_dir) | map(attribute='device') | list }}"
+
+    - name: Read the deployed version
+      ansible.builtin.slurp:
+        src: "{{ deploy_dir }}/.env"
+      register: deployed_env
+      failed_when: false
+
+    # A release whose build finished late must not replace a newer one. A manual run
+    # with a version sets allow_downgrade: that's a deliberate rollback.
+    - name: Refuse to go back to an older version by accident
+      ansible.builtin.assert:
+        that: >-
+          allow_downgrade | default(false) | bool
+          or deployed_version is not match('^[0-9]+\.[0-9]+\.[0-9]+$')
+          or api_tag is version(deployed_version, '>=')
+        fail_msg: >-
+          {{ api_tag }} is older than the deployed {{ deployed_version }}. To roll back,
+          run Universiteams CD on the current release tag with version {{ api_tag }}.
+        quiet: true
+      vars:
+        deployed_version: >-
+          {{ (deployed_env.content | default('') | b64decode).splitlines()
+             | select('match', '^API_TAG=') | map('regex_replace', '^API_TAG=', '')
+             | first | default('') }}
+
+    - name: Create the deploy directories
+      become: true
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: ubuntu
+        group: ubuntu
+        mode: "0755"
+      loop:
+        - "{{ deploy_dir }}"
+        - "{{ deploy_dir }}/traefik"
+
+    - name: Copy the compose file
+      ansible.builtin.copy:
+        src: "{{ repo_dir }}/{{ compose_file }}"
+        dest: "{{ deploy_dir }}/{{ compose_file }}"
+        mode: "0644"
+
+    - name: Copy the Traefik dynamic configuration
+      ansible.builtin.copy:
+        src: "{{ repo_dir }}/traefik/traefik.dynamic.yaml"
+        dest: "{{ deploy_dir }}/traefik/traefik.dynamic.yaml"
+        mode: "0644"
+
+    - name: Copy the environment file
+      ansible.builtin.copy:
+        src: "{{ repo_dir }}/docker.prod.env"
+        dest: "{{ deploy_dir }}/docker.prod.env"
+        mode: "0600"
+      no_log: true
+
+    # Compose reads this .env for the ${API_TAG} and ${DATA_DIR} in the compose file.
+    - name: Set the image tag and the data directory
+      ansible.builtin.copy:
+        dest: "{{ deploy_dir }}/.env"
+        content: |
+          API_TAG={{ api_tag }}
+          DATA_DIR={{ data_dir }}
+        mode: "0644"
+
+    # pull: missing pulls the new app tag from GHCR and the other images only the first
+    # time, which keeps Docker Hub's anonymous pulls rare. Containers whose
+    # configuration didn't change keep running.
+    - name: Start the stack
+      community.docker.docker_compose_v2:
+        project_src: "{{ deploy_dir }}"
+        project_name: universiteams
+        files:
+          - "{{ compose_file }}"
+        state: present
+        pull: missing
+        remove_orphans: true
+        wait: true
+        wait_timeout: 300
+      register: compose
+
+    - name: Require every service to be running, with the API at this version
+      ansible.builtin.assert:
+        that:
+          - running_services == expected_services
+          - app_images == [app_image ~ ':' ~ api_tag]
+        fail_msg: >-
+          Expected {{ expected_services | join(', ') }} running with {{ app_image }}:{{ api_tag }},
+          got: {{ running_services | join(', ') or 'none' }}, API image {{ app_images | join(', ') or 'none' }}.
+        quiet: true
+      vars:
+        running_services: "{{ compose.containers | selectattr('State', 'equalto', 'running') | map(attribute='Service') | sort }}"
+        app_images: "{{ compose.containers | selectattr('Service', 'equalto', 'app') | map(attribute='Image') | list }}"

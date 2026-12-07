@@ -5,9 +5,16 @@ on:
     tags:
       - 'v*.*.*'
   # Allows you to run this workflow manually from the Actions tab.
-  # On a stable v*.*.* tag it builds and deploys that version (rerun an older tag to roll back).
-  # On a prerelease tag (v1.9.0-rc.1) it builds without deploying; on any other ref it only pushes sha-<commit>.
+  # Without a version: on a stable v*.*.* tag it builds and deploys that version; on a
+  # prerelease tag (v1.9.0-rc.1) it builds without deploying; on any other ref it only pushes sha-<commit>.
+  # With a version, run on the current release tag: it deploys that published version
+  # without building. That's how to roll back.
   workflow_dispatch:
+    inputs:
+      version:
+        description: Deploy this published version (such as 1.8.1) without building, to roll back. Run on the current release tag.
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -16,6 +23,7 @@ jobs:
   # Builds docker-bake.hcl's prod target, each platform on a native runner, and pushes one multi-platform image.
   # Every build publishes sha-<commit>. A v* tag also publishes <version>, plus latest when it isn't a prerelease.
   build:
+    if: ${{ !inputs.version }}
     uses: docker/github-builder/.github/workflows/bake.yml@v1
     permissions:
       contents: read # to fetch the repository content
@@ -36,50 +44,88 @@ jobs:
           username: ${{ github.repository_owner }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-  # Only stable releases deploy: a prerelease (v1.9.0-rc.1) has no latest tag, which these steps pull.
+  # The only way to deploy: ansible/deploy.yml refuses to run outside GitHub Actions.
+  # A stable release tag deploys after its build. A manual run on a release tag with a
+  # version deploys that published version without building, even if it's older.
+  # deploy.yml restarts only what changed.
   deploy:
     needs: build
-    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+    if: >-
+      ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && (
+        (inputs.version && needs.build.result == 'skipped') ||
+        (!inputs.version && needs.build.result == 'success' && !contains(github.ref_name, '-'))
+      ) }}
     runs-on: ubuntu-latest
     environment:
       name: production
       url: https://api.universiteams.com
+    # One deploy at a time: a newer one waits for the running one instead of cancelling it.
+    concurrency:
+      group: production
+      cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v7
-      - name: Create production .env file
+      # Fails before touching the host on a version that isn't X.Y.Z (such as
+      # v1.9.0+build.1, which has no image tag) or that was never published.
+      - name: Choose the version
+        id: version
+        env:
+          REQUESTED: ${{ inputs.version }}
         run: |
-          chmod +x ./create-env-file.sh
-          ./create-env-file.sh ENV=prod POSTGRES_USER=${{secrets.POSTGRES_USER}} POSTGRES_PASSWORD=${{secrets.POSTGRES_PASSWORD}} ACCESS_TOKEN_SECRET=${{secrets.ACCESS_TOKEN_SECRET}} REFRESH_TOKEN_SECRET=${{secrets.REFRESH_TOKEN_SECRET}} EMAIL_VERIFICATION_LINK_SECRET=${{secrets.EMAIL_VERIFICATION_LINK_SECRET}} FORGET_PASSWORD_VERIFICATION_LINK_SECRET=${{secrets.FORGET_PASSWORD_VERIFICATION_LINK_SECRET}} EMAIL_USER=${{secrets.EMAIL_USER}} SENDGRID_API_KEY=${{secrets.SENDGRID_API_KEY}} SENDINBLUE_API_KEY=${{secrets.SENDINBLUE_API_KEY}} SUPER_ADMIN_EMAIL=${{secrets.SUPER_ADMIN_EMAIL}} SUPER_ADMIN_PASSWORD=${{secrets.SUPER_ADMIN_PASSWORD}}
-      - name: Copy .env and docker-compose.prod.yml to server filesystem
-        uses: appleboy/scp-action@master
+          version=${REQUESTED:-${GITHUB_REF_NAME#v}}
+          if ! [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Only stable versions such as 1.9.0 deploy."
+            exit 1
+          fi
+          docker buildx imagetools inspect "ghcr.io/team120/universiteams-api:$version" > /dev/null
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          # A version given by hand is a deliberate rollback, so it may be older than the deployed one.
+          if [ -n "$REQUESTED" ]; then echo "allow_downgrade=true"; else echo "allow_downgrade=false"; fi >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
-          host: ${{ secrets.SERVER_HOST }}
-          username: ${{ secrets.SERVER_USER }}
-          key: ${{ secrets.SERVER_SSH_PRIVATE_KEY }}
-          source: ./docker.prod.env,./docker-compose.prod.yml
-          target: .
-      - name: Connect to server by ssh in order to create traefik directory if not exists
-        uses: appleboy/ssh-action@master
-        with:
-          host: ${{ secrets.SERVER_HOST }}
-          username: ${{ secrets.SERVER_USER }}
-          key: ${{ secrets.SERVER_SSH_PRIVATE_KEY }}
-          script: mkdir -p traefik
-      - name: Copy traefik dynamic config to server filesystem
-        uses: appleboy/scp-action@master
-        with:
-          host: ${{ secrets.SERVER_HOST }}
-          username: ${{ secrets.SERVER_USER }}
-          key: ${{ secrets.SERVER_SSH_PRIVATE_KEY }}
-          source: ./traefik/traefik.dynamic.yaml
-          target: ./traefik
-      - name: Connect to server by ssh in order to bootstrap prod dependencies
-        uses: appleboy/ssh-action@master
-        with:
-          host: ${{ secrets.SERVER_HOST }}
-          username: ${{ secrets.SERVER_USER }}
-          key: ${{ secrets.SERVER_SSH_PRIVATE_KEY }}
-          script: |
-            docker compose -p prod -f docker-compose.prod.yml down
-            docker pull ghcr.io/team120/universiteams-api:latest
-            docker compose -p prod -f docker-compose.prod.yml up --detach --remove-orphans
+          python-version: '3.14'
+          cache: pip
+          cache-dependency-path: ansible/requirements.txt
+      - name: Install Ansible and its collections
+        run: |
+          pip install -r ansible/requirements.txt
+          ansible-galaxy collection install -r ansible/requirements.yml -p ansible/collections
+      # The script reads the secrets from its environment, so they never appear in a command line.
+      - name: Create docker.prod.env
+        env:
+          POSTGRES_USER: ${{ secrets.POSTGRES_USER }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          ACCESS_TOKEN_SECRET: ${{ secrets.ACCESS_TOKEN_SECRET }}
+          REFRESH_TOKEN_SECRET: ${{ secrets.REFRESH_TOKEN_SECRET }}
+          EMAIL_VERIFICATION_LINK_SECRET: ${{ secrets.EMAIL_VERIFICATION_LINK_SECRET }}
+          FORGET_PASSWORD_VERIFICATION_LINK_SECRET: ${{ secrets.FORGET_PASSWORD_VERIFICATION_LINK_SECRET }}
+          SENDGRID_API_KEY: ${{ secrets.SENDGRID_API_KEY }}
+          SENDINBLUE_API_KEY: ${{ secrets.SENDINBLUE_API_KEY }}
+          SUPER_ADMIN_EMAIL: ${{ secrets.SUPER_ADMIN_EMAIL }}
+          SUPER_ADMIN_PASSWORD: ${{ secrets.SUPER_ADMIN_PASSWORD }}
+        run: ./create-env-file.sh ENV=prod
+      # SERVER_SSH_KNOWN_HOSTS pins the host key, so the deploy never trusts an unknown host.
+      - name: Set up SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SERVER_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SERVER_SSH_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          (umask 077 && printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key)
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+      - name: Deploy
+        env:
+          ANSIBLE_CONFIG: ansible/ansible.cfg
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          VERSION: ${{ steps.version.outputs.version }}
+          ALLOW_DOWNGRADE: ${{ steps.version.outputs.allow_downgrade }}
+        run: |
+          # An empty inventory matches no host, and Ansible would report success.
+          : "${SERVER_HOST:?Set the SERVER_HOST secret}" "${SERVER_USER:?Set the SERVER_USER secret}"
+          ansible-playbook ansible/deploy.yml \
+            -i "$SERVER_HOST," \
+            -u "$SERVER_USER" \
+            --private-key ~/.ssh/deploy_key \
+            -e api_tag="$VERSION" \
+            -e allow_downgrade="$ALLOW_DOWNGRADE"

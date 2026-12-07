@@ -1,0 +1,35 @@
+---
+# The data volume Terraform attaches (terraform/storage.tf), mounted by label.
+data_device: /dev/oracleoci/oraclevdb
+data_label: universiteams
+data_dir: /srv/data
+
+# Where deploy.yml puts the compose file, its .env and docker.prod.env.
+deploy_dir: /opt/universiteams
+
+# Docker Engine from Docker's apt repository, pinned and held. To upgrade, change the
+# versions and rerun host.yml. Docker's versions end in the Ubuntu release, such as
+# 5:29.10.1-1~ubuntu.26.04~resolute.
+docker_version_suffix: "~ubuntu.{{ ansible_facts['distribution_version'] }}~{{ ansible_facts['distribution_release'] }}"
+docker_packages:
+  - docker-ce=5:29.10.1-1{{ docker_version_suffix }}
+  - docker-ce-cli=5:29.10.1-1{{ docker_version_suffix }}
+  - containerd.io=2.4.2-4{{ docker_version_suffix }}
+  - docker-compose-plugin=5.8.1-1{{ docker_version_suffix }}
+
+docker_daemon_config:
+  log-driver: json-file
+  log-opts:
+    max-size: 10m
+    max-file: "3"
+
+# unattended-upgrades reboots at this time (UTC) when an update needs it, such as a new
+# kernel. Every container comes back on its own.
+unattended_reboot_time: "09:00"
+
+# Keys host.yml authorizes for ubuntu, besides the ones Terraform set at creation.
+# The CD deploy key; its private half is the SERVER_SSH_PRIVATE_KEY secret.
+ssh_authorized_keys:
+  - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJGRf+uo4Xgt3F/ei6U7ZNnPZ+daVGFMMboSNKUzUtA9 universiteams-cd
+# Keys to remove from the host, such as a rotated deploy key.
+ssh_revoked_keys: []

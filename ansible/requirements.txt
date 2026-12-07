@@ -1,0 +1,2 @@
+# Controller tools for the playbooks. `make ansible` installs them in ansible/.venv.
+ansible-core==2.22.1

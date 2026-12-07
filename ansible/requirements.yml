@@ -1,0 +1,11 @@
+---
+collections:
+  # docker_compose_v2 starts the stack in deploy.yml.
+  - name: community.docker
+    version: 5.4.1
+  # filesystem creates the data volume's filesystem in host.yml.
+  - name: community.general
+    version: 14.1.0
+  # mount and authorized_key in host.yml.
+  - name: ansible.posix
+    version: 2.2.2
