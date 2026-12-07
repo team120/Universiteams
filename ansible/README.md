@@ -66,6 +66,7 @@ Only the **Universiteams CD** workflow deploys, so deploys never overlap and alw
 | `SERVER_USER` | `ubuntu` |
 | `SERVER_SSH_PRIVATE_KEY` | The private half of the CD deploy key (below) |
 | `SERVER_SSH_KNOWN_HOSTS` | The host's checked `known_hosts` line (above) |
+| `EMAIL_USER` | The From address of every email, a sender verified in Brevo: `info@universiteams.com` |
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `ACCESS_TOKEN_SECRET`, `REFRESH_TOKEN_SECRET`, `EMAIL_VERIFICATION_LINK_SECRET`, `FORGET_PASSWORD_VERIFICATION_LINK_SECRET`, `SENDGRID_API_KEY`, `SENDINBLUE_API_KEY`, `SUPER_ADMIN_EMAIL`, `SUPER_ADMIN_PASSWORD` | The app's settings; `create-env-file.sh` writes them to `docker.prod.env` |
 
 Postgres sets its user and password only when it creates the database, the first time it starts, and the API seeds the super admin then too. Changing `POSTGRES_USER`, `POSTGRES_PASSWORD` or `SUPER_ADMIN_PASSWORD` later doesn't change them in the database.
