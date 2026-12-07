@@ -1,3 +1,19 @@
-do_token            = ""
-pvt_key             = ""
-frontend_server_ip  = ""
+# Copy to terraform.tfvars (gitignored) and fill in.
+tenancy_ocid = "ocid1.tenancy.oc1..<from the console: Tenancy details>"
+
+# Yours and the CD deploy key (SERVER_SSH_PRIVATE_KEY's public half).
+ssh_public_keys = [
+  "ssh-ed25519 AAAA... you@laptop",
+  "ssh-ed25519 AAAA... universiteams-cd",
+]
+
+budget_alert_email = "you@example.com"
+
+# Defaults: change only with a reason.
+# region              = "ca-montreal-1"
+# config_file_profile = "DEFAULT"
+# ssh_allowed_cidrs   = ["0.0.0.0/0"]
+# ocpus               = 2
+# memory_in_gbs       = 12
+# boot_volume_gb      = 50
+# data_volume_gb      = 50

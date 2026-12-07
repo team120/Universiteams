@@ -1,32 +1,121 @@
-# Initialize terraform
+# Infrastructure (OCI Always Free)
+
+Terraform provisions the production host on Oracle Cloud Infrastructure, in the tenancy's home region `ca-montreal-1`:
+
+- an Ampere A1 VM (`VM.Standard.A1.Flex`, 2 OCPU, 12 GB, Ubuntu 24.04) with a reserved public IP;
+- a 50 GB data volume for Postgres and the certificates;
+- the network: a VCN, an internet gateway, a public subnet and the security list, which only opens 22, 80 and 443;
+- cost guardrails for the whole tenancy: a quota and a budget.
+
+It doesn't configure the host. Ansible does that ([#283](https://github.com/team120/Universiteams/issues/283)).
+
+The tenancy is on Pay As You Go, so anything beyond the [Always Free limits](https://docs.oracle.com/en-us/iaas/Content/FreeTier/resourceref.htm) is billed. `terraform plan` shows no cost, so the configuration is free by construction:
+
+| Guardrail | When it acts |
+| :-------- | :----------- |
+| Variable validations: `ocpus` ≤ 2, `memory_in_gbs` ≤ 12 | `terraform plan` |
+| Preconditions: boot + data volume ≤ 200 GB, region is the home region | `terraform plan` |
+| Tenancy quota `universiteams-always-free`: no compute cores except 2 A1 cores and 12 GB of A1 memory, 200 GB of block storage, 5 volume backups | Any create or resize in the tenancy, from Terraform, the console or the CLI |
+| Budget `universiteams-tenancy`: 1 a month, emails on actual spend at 1% and forecast spend at 100% | Within a day of any spend |
+
+## 1. OCI CLI and API key
 
 ```bash
-terraform init
+brew install oci-cli hashicorp/tap/terraform
 ```
 
-# [Optional] Update or create if not exists terraform.tfvars file
+In the console, open your profile → **API keys** → **Add API key** → **Generate API key pair**. Download the private key to `~/.oci/oci_api_key.pem` (`chmod 600`), then paste the configuration preview into `~/.oci/config` and point `key_file` to the key.
 
-> Use `terraform.tfvars.example` as template
+Check `~/.oci/config`: `tenancy=` must start with `ocid1.tenancy.`, not `ocid1.user.`. Then this prints the Object Storage namespace:
 
 ```bash
-cp terraform.tfvars.example terraform.tfvars
-nano terraform.tfvars
+oci os ns get
 ```
 
-# Preview terraform execution plan
+## 2. State bucket (once)
+
+The state lives in a private, versioned bucket in the root compartment. Versioning keeps every earlier state, so a bad write can be rolled back.
+
+```bash
+TENANCY=$(awk -F= '/^tenancy=/ { print $2; exit }' ~/.oci/config)
+oci os bucket create --compartment-id "$TENANCY" --name universiteams-tfstate \
+  --public-access-type NoPublicAccess --versioning Enabled
+```
+
+## 3. Init
+
+```bash
+cd terraform
+cp backend.hcl.example backend.hcl          # set the namespace from `oci os ns get`
+cp terraform.tfvars.example terraform.tfvars # set the tenancy OCID, SSH keys and alert email
+terraform init -backend-config=backend.hcl
+```
+
+Both files are gitignored.
+
+## 4. Plan
 
 ```bash
 terraform plan
 ```
 
-# Apply terraform plan
+A correct first plan says `Plan: 14 to add, 0 to change, 0 to destroy.` and creates only:
+
+- `oci_identity_compartment.universiteams`;
+- `oci_core_vcn.main`, `oci_core_internet_gateway.main`, `oci_core_default_route_table.main`, `oci_core_default_security_list.main` and `oci_core_subnet.public`;
+- `oci_core_instance.api`: shape `VM.Standard.A1.Flex`, `ocpus = 2`, `memory_in_gbs = 12`, a 50 GB boot volume, and only `ssh_authorized_keys` in `metadata`;
+- `oci_core_public_ip.api` with `lifetime = "RESERVED"`;
+- `oci_core_volume.data` (50 GB) and `oci_core_volume_attachment.data`;
+- `oci_limits_quota.always_free`, `oci_budget_budget.tenancy`, `oci_budget_alert_rule.actual` and `oci_budget_alert_rule.forecast`.
+
+Anything else, such as another shape, a load balancer or a database, isn't free. Don't apply it.
+
+## 5. Apply
 
 ```bash
-terraform apply -auto-approve
+terraform apply
 ```
 
-# Connect to server
+A1 capacity is often short. Oracle then fails the instance with `Out of host capacity` and Terraform keeps everything else it created. Once you've reviewed the plan, this loop retries every 5 minutes until the instance is created, and stops on any other error:
 
 ```bash
-ssh -i ~/.ssh/id_rsa root@$(terraform output -raw server_ip)
+log=$(mktemp)
+until terraform apply -auto-approve -input=false -no-color > "$log" 2>&1; do
+  grep -q 'Out of host capacity' "$log" || break
+  echo "$(date '+%H:%M') no A1 capacity, retrying in 5 minutes"
+  sleep 300
+done
+cat "$log"
 ```
+
+A compartment created a moment ago can answer 404 for a few minutes. If the first apply fails that way, run it again.
+
+When it's done, check the host and that a second plan has nothing to do:
+
+```bash
+$(terraform output -raw ssh_command)
+terraform plan # No changes.
+```
+
+## 6. DNS at Porkbun
+
+```bash
+terraform output dns_records
+```
+
+In Porkbun, open **Domain Management** → `universiteams.com` → **DNS**, and create (or update) two A records with the reserved IP: `api` and `www.api`. Traefik needs both before it can get the Let's Encrypt certificates.
+
+## 7. Checking cost
+
+- The instance and the volumes are labeled **Always Free** on their details pages in the console.
+- **Billing & Cost Management** → **Cost Analysis**, filtered by the `universiteams` compartment, shows 0 after 24 to 48 hours. Unfiltered, it covers the whole tenancy.
+- **Governance & Administration** → **Limits, Quotas and Usage** shows usage against the quota.
+- The budget emails `budget_alert_email` on any actual spend, or when spend is forecast for the month.
+
+## Day 2
+
+- **SSH keys**: `ssh_public_keys` is only read when the instance is created; later changes are ignored, so they never replace it. Change `~/.ssh/authorized_keys` on the host instead.
+- **Ubuntu images**: a newer image doesn't replace the instance either. The host is kept up to date in place (#283).
+- **Replacing the instance**: `terraform apply -replace=oci_core_instance.api` moves the reserved IP and the data volume to the new instance; then configure it again with Ansible. The old instance is terminated first, so if A1 capacity is short, the host is down until the retry loop succeeds. The host key changes, so update `SERVER_SSH_KNOWN_HOSTS`.
+- **Destroying**: the data volume has `prevent_destroy`, so `terraform destroy` stops. Back up the database first; then remove `prevent_destroy` to tear everything down, quota and budget included.
+- **Tests**: `terraform test` plans the configuration against a mocked provider and checks the guardrails. It needs no credentials; CI runs it with `fmt -check` and `validate`.

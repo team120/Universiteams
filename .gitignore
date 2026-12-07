@@ -75,3 +75,4 @@ typings/
 *.tfstate
 *.tfstate.*
 *.tfvars
+terraform/backend.hcl

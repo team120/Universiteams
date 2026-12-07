@@ -128,6 +128,10 @@ Releases don't need a local push. The CD workflow builds each platform on a nati
 
 On any other ref, such as a manual run on a branch, it pushes only the sha tag and doesn't deploy.
 
+### Infrastructure
+
+Production runs on an Oracle Cloud (OCI) Always Free Ampere A1 VM in `ca-montreal-1`. [`terraform/README.md`](terraform/README.md) is the runbook to provision it and to check that it stays free.
+
 ### Setup and Running the app
 
 ```bash
@@ -232,7 +236,7 @@ Dependabot version-update PRs are paused (`open-pull-requests-limit: 0` in `.git
 | :gear: Traefik                     | HTTP reverse proxy and load balancer                          |
 | :whale: Docker                     | Separates the app from the infrastructure with containers     |
 | :cloud: Terraform                  | Infrastructure as code tool to manage the infra in any cloud  |
-| :droplet: DigitalOcean Droplet     | Deploy in scalable cloud virtual machines                     |
+| :earth_americas: Oracle Cloud      | OCI Always Free Ampere A1 (arm64) VM that hosts production    |
 
 ## Authors
 

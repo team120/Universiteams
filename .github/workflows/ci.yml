@@ -56,3 +56,24 @@ jobs:
         run: npm run lint:check
       - name: Check Formatting
         run: npm run format:check
+
+  # Checks terraform/ without OCI credentials: the tests plan against a mocked provider.
+  terraform:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: terraform
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - name: Check formatting
+        run: terraform fmt -check -recursive
+      - name: Init without the state backend
+        run: terraform init -backend=false -input=false
+      - name: Validate
+        run: terraform validate
+      - name: Test
+        run: terraform test

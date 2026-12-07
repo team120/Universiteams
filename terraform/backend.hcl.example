@@ -1,0 +1,7 @@
+# Copy to backend.hcl (gitignored), fill in the namespace and run:
+#   terraform init -backend-config=backend.hcl
+bucket              = "universiteams-tfstate"
+namespace           = "<output of `oci os ns get`>"
+region              = "ca-montreal-1"
+key                 = "universiteams/terraform.tfstate"
+config_file_profile = "DEFAULT"
