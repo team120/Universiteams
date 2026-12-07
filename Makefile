@@ -16,9 +16,9 @@ build-dev:
 TAG ?= latest
 
 # The local prod stack keeps its data in .prod-data (gitignored), the way the server uses
-# its data volume.
-PROD_DATA_DIR := $(CURDIR)/.prod-data
-PROD_COMPOSE = DATA_DIR=$(PROD_DATA_DIR) API_TAG=$(TAG) docker compose -p prod -f docker-compose.prod.yml
+# its data volume. Compose resolves the relative path from the repo root.
+PROD_DATA_DIR := .prod-data
+PROD_COMPOSE = DATA_DIR='$(PROD_DATA_DIR)' API_TAG='$(TAG)' docker compose -p prod -f docker-compose.prod.yml
 
 .PHONY: build-prod
 ## build-prod: Build the prod image for this machine's platform (same as make image)
@@ -41,7 +41,7 @@ dev:
 
 ## prod: Bootstrap prod environment, with its data in .prod-data
 prod: build-prod
-	mkdir -p $(PROD_DATA_DIR)/postgres $(PROD_DATA_DIR)/letsencrypt
+	mkdir -p '$(PROD_DATA_DIR)/postgres' '$(PROD_DATA_DIR)/letsencrypt'
 	$(PROD_COMPOSE) up --detach --remove-orphans
 
 ## down-dv: Tear down dev environment without deleting data volumes
@@ -61,7 +61,7 @@ clean-dv:
 ## clean-pd: Stop and remove both containers and data from prod environment
 clean-pd:
 	$(PROD_COMPOSE) down -v
-	- sudo rm -rf $(PROD_DATA_DIR)
+	- sudo rm -rf './$(PROD_DATA_DIR)'
 
 ## wipe: Erase universiteams service image
 wipe:
@@ -145,12 +145,3 @@ ansible-lint:
 host:
 	@test -n "$(INVENTORY)" || { echo "No host: run terraform apply, or pass INVENTORY=<ip>,"; exit 1; }
 	$(ANSIBLE_PLAYBOOK) -i "$(INVENTORY)" ansible/host.yml
-
-ENV_FILE ?= docker.prod.env
-
-.PHONY: deploy
-## deploy:  Deploy API_TAG=x.y.z to the production host, with the app settings in ENV_FILE (default docker.prod.env)
-deploy:
-	@test -n "$(API_TAG)" || { echo "Pass the image tag: make deploy API_TAG=1.9.0"; exit 1; }
-	@test -n "$(INVENTORY)" || { echo "No host: run terraform apply, or pass INVENTORY=<ip>,"; exit 1; }
-	$(ANSIBLE_PLAYBOOK) -i "$(INVENTORY)" ansible/deploy.yml -e api_tag=$(API_TAG) -e prod_env_file=$(abspath $(ENV_FILE))

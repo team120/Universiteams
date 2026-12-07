@@ -4,6 +4,9 @@
 - name: Configure the API host
   hosts: all
   become: true
+  # A task failing after a configuration change still restarts Docker or reloads SSH,
+  # which a rerun wouldn't do: it would find the files already changed.
+  force_handlers: true
 
   handlers:
     - name: Restart Docker

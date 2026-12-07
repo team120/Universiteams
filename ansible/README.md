@@ -5,7 +5,7 @@ Terraform creates the production VM ([`../terraform/README.md`](../terraform/REA
 | Playbook | What it does | Run it |
 | :------- | :----------- | :----- |
 | `host.yml` | Formats the data volume if it's blank and mounts it at `/srv/data`; installs the pinned Docker Engine; rotates container logs; allows only key-based SSH; turns on unattended upgrades | `make host`, once per new instance and after changing `group_vars/all.yml`. A second run changes nothing. |
-| `deploy.yml` | Copies the compose file, the Traefik configuration and `docker.prod.env` to `/opt/universiteams`, then starts one version of the API and waits until every service is running | CD on each release tag, or `make deploy API_TAG=1.9.0` |
+| `deploy.yml` | Copies the compose file, the Traefik configuration and `docker.prod.env` to `/opt/universiteams`, then starts one version of the API and waits until every service is running | Only by the CD workflow: on each release tag, or by hand to roll back (below). It refuses to run anywhere else. |
 
 Settings shared by both are in `group_vars/all.yml`.
 
@@ -17,7 +17,7 @@ Ansible runs from your machine, which needs Python 3.13 or later. Install the pi
 $ make ansible                       # or: make ansible PYTHON=python3.13
 ```
 
-The `host` and `deploy` targets read the host's address from `terraform output`. To point them at another host, pass `INVENTORY=<ip>,` (the trailing comma makes it a list of hosts).
+`make host` reads the host's address from `terraform output`. To point it at another host, pass `INVENTORY=<ip>,` (the trailing comma makes it a list of hosts).
 
 ### Trust the host key
 
@@ -29,13 +29,16 @@ $ HISTORY=$(oci compute console-history capture --instance-id "$INSTANCE" --quer
 $ sleep 30   # wait until the capture succeeds
 $ oci compute console-history get-content --instance-console-history-id "$HISTORY" --length 10000000 --file - \
     | sed -n '/BEGIN SSH HOST KEY FINGERPRINTS/,/END SSH HOST KEY FINGERPRINTS/p' | grep ED25519
-$ ssh-keyscan -t ed25519 <ip> 2>/dev/null | ssh-keygen -lf -
+$ ssh-keyscan -t ed25519 <ip> 2>/dev/null | grep -v '^#' > host_key   # scan once
+$ ssh-keygen -lf host_key
 ```
 
-If both show the same `SHA256:` fingerprint, add the key, and use the same line as the `SERVER_SSH_KNOWN_HOSTS` secret:
+If both show the same `SHA256:` fingerprint, add the line you checked, and put the same line in the `SERVER_SSH_KNOWN_HOSTS` secret:
 
 ```bash
-$ ssh-keyscan -t ed25519 <ip> 2>/dev/null | grep -v '^#' >> ~/.ssh/known_hosts
+$ cat host_key >> ~/.ssh/known_hosts
+$ gh secret set SERVER_SSH_KNOWN_HOSTS --env production < host_key
+$ rm host_key
 $ oci compute console-history delete --instance-console-history-id "$HISTORY" --force
 ```
 
@@ -55,7 +58,7 @@ Docker is held at the versions in `group_vars/all.yml`. To upgrade it, change th
 
 ## Deploy
 
-CD deploys each release tag (`v1.9.0`) after building its image. The **production** environment needs these secrets:
+Only the **Universiteams CD** workflow deploys, so deploys never overlap and always run the reviewed workflow. It deploys each stable release tag (`v1.9.0`) after building its image. `deploy.yml` refuses to run outside GitHub Actions, and refuses a version older than the deployed one unless it's a rollback (below), so a release whose build finished late can't replace a newer one. The **production** environment needs these secrets:
 
 | Secret | Value |
 | :----- | :---- |
@@ -65,20 +68,17 @@ CD deploys each release tag (`v1.9.0`) after building its image. The **productio
 | `SERVER_SSH_KNOWN_HOSTS` | The host's checked `known_hosts` line (above) |
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `ACCESS_TOKEN_SECRET`, `REFRESH_TOKEN_SECRET`, `EMAIL_VERIFICATION_LINK_SECRET`, `FORGET_PASSWORD_VERIFICATION_LINK_SECRET`, `SENDGRID_API_KEY`, `SENDINBLUE_API_KEY`, `SUPER_ADMIN_EMAIL`, `SUPER_ADMIN_PASSWORD` | The app's settings; `create-env-file.sh` writes them to `docker.prod.env` |
 
-Postgres sets its user and password only when it creates the database, the first time it starts. Changing `POSTGRES_USER` or `POSTGRES_PASSWORD` later doesn't change them in the database.
+Postgres sets its user and password only when it creates the database, the first time it starts, and the API seeds the super admin then too. Changing `POSTGRES_USER`, `POSTGRES_PASSWORD` or `SUPER_ADMIN_PASSWORD` later doesn't change them in the database.
 
-To deploy by hand, create `docker.prod.env` in the repository root with `./create-env-file.sh ENV=prod ...`, then:
-
-```bash
-$ make deploy API_TAG=1.9.0
-$ make deploy API_TAG=1.9.0 ENV_FILE=path/to/docker.prod.env   # an environment file kept elsewhere
-```
+`create-env-file.sh` writes each value in single quotes, which Compose reads literally, so a `$` or a `#` in a secret is safe. A value can't contain a single quote, a backslash or a line break: the script rejects it.
 
 The deploy pulls only images the host doesn't have yet: the new version of the API, and Traefik, Postgres and Redis on the first deploy. Their tags are pinned in `docker-compose.prod.yml`; to upgrade one, change its tag and deploy. Containers whose configuration didn't change keep running.
 
 ### Roll back
 
-Deploy the older version: rerun the **Universiteams CD** workflow on its tag (Actions → Universiteams CD → Run workflow, then pick the tag), or `make deploy API_TAG=<version>`.
+Actions → **Universiteams CD** → **Run workflow**. Under *Use workflow from*, pick the current release tag; under *version*, enter the version to go back to, such as `1.8.1`. CD then deploys that published image without building it, with the current release's compose file and playbook. The **production** environment accepts only release tags, so a run from a branch doesn't deploy.
+
+The same run with the current version redeploys it, for example after changing a secret.
 
 The API runs its database migrations when it starts, and an older version doesn't undo them. Roll back only to a version that works with the current schema, or restore a backup.
 
@@ -92,7 +92,7 @@ CD signs in as `ubuntu` with its own key, `universiteams-cd`. `host.yml` authori
 
 ## Replacing the instance
 
-`terraform apply -replace=oci_core_instance.api` keeps the reserved IP and the data volume. The new instance has a new host key: check it and update `known_hosts` and `SERVER_SSH_KNOWN_HOSTS` as above, then run `make host` and deploy. The database and the certificates are still on the data volume.
+`terraform apply -replace=oci_core_instance.api` keeps the reserved IP and the data volume. The new instance has a new host key: check it and update `known_hosts` and `SERVER_SSH_KNOWN_HOSTS` as above, then run `make host` and redeploy the current version from CD (see Roll back). The database and the certificates are still on the data volume.
 
 ## Firewall
 

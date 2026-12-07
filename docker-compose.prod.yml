@@ -8,7 +8,9 @@ services:
     command:
       - --providers.docker=true
       - --providers.docker.exposedbydefault=false
-      - --providers.file.filename=/traefik/traefik.dynamic.yaml
+      # A directory, not a single file: Ansible replaces the file with a new one, which a
+      # single-file bind wouldn't show to the running container.
+      - --providers.file.directory=/traefik
       - --entrypoints.web.address=:80
       - --entrypoints.web.http.redirections.entryPoint.to=websecure
       - --entrypoints.web.http.redirections.entryPoint.scheme=https
@@ -29,7 +31,7 @@ services:
         target: /letsencrypt
         bind:
           create_host_path: false
-      - ./traefik/traefik.dynamic.yaml:/traefik/traefik.dynamic.yaml:ro
+      - ./traefik:/traefik:ro
       # So that Traefik can listen to the Docker events
       - /var/run/docker.sock:/var/run/docker.sock:ro
     depends_on:

@@ -1,14 +1,13 @@
 ---
-# Deploys one image tag of the API: `make deploy API_TAG=1.9.0` or CD on a v* tag.
-# Rerun it with an older tag to roll back. Needs the app's environment file, by default
-# docker.prod.env in the repo root (create-env-file.sh), and a host configured by host.yml.
+# Deploys one released version of the API. Only the CD workflow runs it: on a release tag,
+# or manually with a version to roll back (see README). It needs docker.prod.env in the
+# repo root, which CD writes with create-env-file.sh, and a host configured by host.yml.
 - name: Deploy the API
   hosts: all
   vars:
     repo_dir: "{{ playbook_dir }}/.."
-    # Override with -e prod_env_file=<path> to deploy another file.
-    prod_env_file: "{{ repo_dir }}/docker.prod.env"
     compose_file: docker-compose.prod.yml
+    app_image: ghcr.io/team120/universiteams-api
     expected_services:
       - app
       - postgres
@@ -16,31 +15,75 @@
       - reverse-proxy
 
   tasks:
-    - name: Require the image tag to deploy
+    # One deploy path keeps deploys in order: GitHub runs one production job at a time,
+    # and a deploy from a laptop could overlap it. This guards against running it by
+    # mistake; SSH access is what actually limits who can change the host.
+    - name: Require the CD workflow
       ansible.builtin.assert:
-        that:
-          - api_tag is defined
-          - api_tag | string | length > 0
-        fail_msg: "Pass the image tag to deploy, without the v: -e api_tag=1.9.0"
+        that: lookup('ansible.builtin.env', 'GITHUB_ACTIONS') == 'true'
+        fail_msg: >-
+          Deploys run only from the Universiteams CD workflow: push a release tag, or run
+          the workflow on the current release tag with the version to roll back to.
         quiet: true
 
-    - name: Find the environment file on the controller
+    - name: Require a stable version to deploy
+      ansible.builtin.assert:
+        that: api_tag | default('') | string is match('^[0-9]+\.[0-9]+\.[0-9]+$')
+        fail_msg: "Pass a released version without the v, such as -e api_tag=1.9.0."
+        quiet: true
+
+    - name: Find docker.prod.env on the controller
       ansible.builtin.stat:
-        path: "{{ prod_env_file }}"
+        path: "{{ repo_dir }}/docker.prod.env"
       delegate_to: localhost
       register: env_file
 
-    - name: Require the environment file
+    - name: Require docker.prod.env
       ansible.builtin.assert:
-        that: env_file.stat.exists
-        fail_msg: "{{ prod_env_file }} doesn't exist. Create it with create-env-file.sh first."
+        that:
+          - env_file.stat.isreg | default(false)
+          - env_file.stat.readable
+        fail_msg: docker.prod.env must be a readable file in the repo root. Create it with create-env-file.sh.
         quiet: true
 
+    - name: Find the data volume
+      ansible.builtin.stat:
+        path: "{{ data_device }}"
+      register: data_volume
+
+    # Compares devices, not just the mount point, so another filesystem mounted at
+    # data_dir can't hand Postgres the wrong database.
     - name: Require the data volume to be mounted
       ansible.builtin.assert:
-        that: data_dir in (ansible_facts['mounts'] | map(attribute='mount'))
-        fail_msg: "{{ data_dir }} isn't mounted. Run host.yml, or check the volume attachment."
+        that: data_volume.stat.lnk_source | default(data_device) in data_dir_devices
+        fail_msg: "{{ data_device }} isn't mounted at {{ data_dir }}. Run host.yml, or check the volume attachment."
         quiet: true
+      vars:
+        data_dir_devices: "{{ ansible_facts['mounts'] | selectattr('mount', 'equalto', data_dir) | map(attribute='device') | list }}"
+
+    - name: Read the deployed version
+      ansible.builtin.slurp:
+        src: "{{ deploy_dir }}/.env"
+      register: deployed_env
+      failed_when: false
+
+    # A release whose build finished late must not replace a newer one. A manual run
+    # with a version sets allow_downgrade: that's a deliberate rollback.
+    - name: Refuse to go back to an older version by accident
+      ansible.builtin.assert:
+        that: >-
+          allow_downgrade | default(false) | bool
+          or deployed_version is not match('^[0-9]+\.[0-9]+\.[0-9]+$')
+          or api_tag is version(deployed_version, '>=')
+        fail_msg: >-
+          {{ api_tag }} is older than the deployed {{ deployed_version }}. To roll back,
+          run Universiteams CD on the current release tag with version {{ api_tag }}.
+        quiet: true
+      vars:
+        deployed_version: >-
+          {{ (deployed_env.content | default('') | b64decode).splitlines()
+             | select('match', '^API_TAG=') | map('regex_replace', '^API_TAG=', '')
+             | first | default('') }}
 
     - name: Create the deploy directories
       become: true
@@ -68,7 +111,7 @@
 
     - name: Copy the environment file
       ansible.builtin.copy:
-        src: "{{ prod_env_file }}"
+        src: "{{ repo_dir }}/docker.prod.env"
         dest: "{{ deploy_dir }}/docker.prod.env"
         mode: "0600"
       no_log: true
@@ -98,10 +141,15 @@
         wait_timeout: 300
       register: compose
 
-    - name: Require every service to be running
+    - name: Require every service to be running, with the API at this version
       ansible.builtin.assert:
-        that: running_services == expected_services
-        fail_msg: "Expected {{ expected_services | join(', ') }} running, got: {{ running_services | join(', ') or 'none' }}."
+        that:
+          - running_services == expected_services
+          - app_images == [app_image ~ ':' ~ api_tag]
+        fail_msg: >-
+          Expected {{ expected_services | join(', ') }} running with {{ app_image }}:{{ api_tag }},
+          got: {{ running_services | join(', ') or 'none' }}, API image {{ app_images | join(', ') or 'none' }}.
         quiet: true
       vars:
         running_services: "{{ compose.containers | selectattr('State', 'equalto', 'running') | map(attribute='Service') | sort }}"
+        app_images: "{{ compose.containers | selectattr('Service', 'equalto', 'app') | map(attribute='Image') | list }}"

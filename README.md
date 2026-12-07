@@ -137,7 +137,7 @@ Production runs on an Oracle Cloud (OCI) Always Free Ampere A1 VM in `ca-montrea
 
 ### Deploying
 
-Pushing a release tag such as `v1.9.0` builds the image and deploys it with Ansible. To deploy by hand, or to roll back to an older version, see [`ansible/README.md`](ansible/README.md).
+Pushing a release tag such as `v1.9.0` builds the image and deploys it with Ansible. Only the CD workflow deploys; to roll back, run it by hand with an older version (see [`ansible/README.md`](ansible/README.md)).
 
 ### Setup and Running the app
 
