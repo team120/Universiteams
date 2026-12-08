@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.13.0](https://github.com/team120/Universiteams/compare/v1.12.1...v1.13.0) (2026-12-08)
+
+
+### Features
+
+* **health:** add /livez and /readyz health checks ([#323](https://github.com/team120/Universiteams/issues/323)) ([d82c068](https://github.com/team120/Universiteams/commit/d82c068c87bd2376a5dda40a5a99419f11d94954))
+
 ## [1.12.1](https://github.com/team120/Universiteams/compare/v1.12.0...v1.12.1) (2026-12-08)
 
 
