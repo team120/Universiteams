@@ -109,6 +109,23 @@ describe('User Actions (e2e)', () => {
       ).toContain(projectId);
     });
 
+    it('should not add a summary to the user projects', async () => {
+      await conn.getRepository(Enrollment).insert({
+        project: { id: projectId },
+        user: { id: userId },
+        requestState: RequestState.Accepted,
+      });
+
+      const res = await request(app.getHttpServer()).get(`/users/${userId}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.enrollments.length).toBeGreaterThan(0);
+      // The description isn't loaded here, so there's no summary to give
+      for (const enrollment of res.body.enrollments) {
+        expect(enrollment.project).not.toHaveProperty('summary');
+      }
+    });
+
     it('should not list a deleted project among the user projects', async () => {
       await conn.getRepository(Enrollment).insert({
         project: { id: projectId },
