@@ -5,6 +5,23 @@ import * as request from 'supertest';
 import { institutions } from './institution.snapshot';
 import { DataSource } from 'typeorm';
 
+// The API doesn't order institutions or their relations, so compare by id
+const sortById = (value: unknown): unknown => {
+  if (Array.isArray(value)) {
+    return value
+      .map(sortById)
+      .sort(
+        (a: { id?: number }, b: { id?: number }) => (a.id ?? 0) - (b.id ?? 0),
+      );
+  }
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, sortById(item)]),
+    );
+  }
+  return value;
+};
+
 describe('Institution Actions (e2e)', () => {
   let app: INestApplication;
   let conn: DataSource;
@@ -33,7 +50,7 @@ describe('Institution Actions (e2e)', () => {
         .then((res) => {
           expect(res.status).toBe(200);
           expect(res.body).toHaveLength(2);
-          expect(res.body).toEqual(institutions);
+          expect(sortById(res.body)).toEqual(sortById(institutions));
         });
     });
   });
