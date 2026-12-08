@@ -5,7 +5,7 @@ Terraform creates the production VM ([`../terraform/README.md`](../terraform/REA
 | Playbook | What it does | Run it |
 | :------- | :----------- | :----- |
 | `host.yml` | Formats the data volume if it's blank and mounts it at `/srv/data`; installs the pinned Docker Engine; rotates container logs; allows only key-based SSH; turns on unattended upgrades; backs up the database nightly (below) | `make host`, once per new instance and after changing `host.yml` or `group_vars/all.yml`. A second run changes nothing. |
-| `deploy.yml` | Copies the compose file, the Traefik configuration and `docker.prod.env` to `/opt/universiteams`, then starts one version of the API and waits until every service is running | Only by the CD workflow: on each release tag, or by hand to roll back (below). It refuses to run anywhere else. |
+| `deploy.yml` | Copies the compose file, the Traefik and Alloy configurations, `docker.prod.env` and `alloy.env` to `/opt/universiteams`, then starts one version of the API, waits until every service is running, and creates or updates the Postgres role Alloy signs in as | Only by the CD workflow: on each release tag, or by hand to roll back (below). It refuses to run anywhere else. |
 | `reset-db.yml` | Replaces the database with a newly seeded one, keeping the current one as `previous`. It refuses once anyone has signed up | `make reset-db`, after a seed change, while production holds only seed data (see [Reset the database to the seed](#reset-the-database-to-the-seed)) |
 
 Settings shared by all of them are in `group_vars/all.yml`.
@@ -69,12 +69,18 @@ Only the **Universiteams CD** workflow deploys, so deploys never overlap and alw
 | `SERVER_SSH_KNOWN_HOSTS` | The host's checked `known_hosts` line (above) |
 | `EMAIL_USER` | The From address of every email, a sender verified in Brevo: `info@universiteams.com` |
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `ACCESS_TOKEN_SECRET`, `REFRESH_TOKEN_SECRET`, `EMAIL_VERIFICATION_LINK_SECRET`, `FORGET_PASSWORD_VERIFICATION_LINK_SECRET`, `SENDGRID_API_KEY`, `SENDINBLUE_API_KEY`, `SUPER_ADMIN_EMAIL`, `SUPER_ADMIN_PASSWORD` | The app's settings; `create-env-file.sh` writes them to `docker.prod.env` |
+| `GRAFANA_CLOUD_TOKEN` | Alloy's token, which can only write metrics and logs: `terraform output -raw alloy_token` in `terraform/grafana` |
+| `POSTGRES_MONITOR_PASSWORD` | The password of `monitor`, the Postgres role Alloy reads statistics as: 16 or more letters, digits, or `-._~`, such as `openssl rand -hex 32` |
+
+And these variables, from `terraform output alloy_variables` in `terraform/grafana`: `PROMETHEUS_REMOTE_WRITE_URL`, `PROMETHEUS_USERNAME`, `LOKI_PUSH_URL` and `LOKI_USERNAME`. `create-alloy-env-file.sh` writes them, with the two secrets above, to `alloy.env`, Alloy's environment, kept apart from the app's. It fails the deploy before it reaches the host if any is missing. [`terraform/grafana/README.md`](../terraform/grafana/README.md#5-hand-alloy-its-settings) sets them all.
 
 Postgres sets its user and password only when it creates the database, the first time it starts, and the API seeds the super admin then too. Changing `POSTGRES_USER`, `POSTGRES_PASSWORD` or `SUPER_ADMIN_PASSWORD` later doesn't change them in the database.
 
 `create-env-file.sh` writes each value in single quotes, which Compose reads literally, so a `$` or a `#` in a secret is safe. A value can't contain a single quote, a backslash or a line break: the script rejects it.
 
-The deploy pulls only images the host doesn't have yet: the new version of the API, and Traefik, Postgres and Redis on the first deploy. Their tags are pinned in `docker-compose.prod.yml`; to upgrade one, change its tag and deploy. Containers whose configuration didn't change keep running.
+The deploy pulls only images the host doesn't have yet: the new version of the API, and Traefik, Postgres, Redis and Alloy on the first deploy. Their tags are pinned in `docker-compose.prod.yml`; to upgrade one, change its tag and deploy. Containers whose configuration didn't change keep running. Alloy restarts when `alloy/config.alloy` changed, since Compose doesn't see a change to a mounted file.
+
+After the stack is up, the deploy creates the `monitor` role, or sets its password, with [`alloy/monitor-role.sql`](../alloy/monitor-role.sql). The password reaches `psql` on its input, never on a command line.
 
 A new Postgres major is the exception. Postgres keeps each major's data in its own directory, `/srv/data/postgres/<major>/docker`, and refuses to start a new major while an older one's data is there. Move the data first, with `pg_upgrade` or a dump and restore.
 
@@ -113,7 +119,7 @@ $ journalctl -u universiteams-backup                 # what each run printed
 $ sudo systemctl start universiteams-backup          # back up now
 ```
 
-When a dump or an upload fails, the service exits with an error and shows in `systemctl --failed` until a later run succeeds. The journal says why. Nothing alerts on it yet: that comes with observability ([#286](https://github.com/team120/Universiteams/issues/286)).
+When a dump or an upload fails, the service exits with an error and shows in `systemctl --failed` until a later run succeeds. The journal says why, and Alloy ships it to Grafana Cloud (`{unit="universiteams-backup.service"}`). After each upload, the script writes the time and the dump's size to `/srv/data/node-textfile/backup.prom`, which Alloy ships as `universiteams_backup_last_success_timestamp_seconds` and `universiteams_backup_last_size_bytes`. The alert on a missing backup comes with [#319](https://github.com/team120/Universiteams/issues/319).
 
 ### Get a backup
 
