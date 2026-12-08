@@ -358,6 +358,8 @@ export class QueryCreator extends EntityQueryCreator<Project> {
 
     const finalPaginatedQuery = this.projectRepository
       .createQueryBuilder('project')
+      // Only for the summary: the list doesn't expose the description
+      .addSelect('project.description')
       .addSelect(
         'COALESCE(project."endDate" < :currentDate, false)',
         isDownColumn,
