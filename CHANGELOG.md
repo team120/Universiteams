@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.12.0](https://github.com/team120/Universiteams/compare/v1.11.0...v1.12.0) (2026-12-08)
+
+
+### Features
+
+* **infra:** reset the production database to the seed while it holds only demo data ([#314](https://github.com/team120/Universiteams/issues/314)) ([76b29d3](https://github.com/team120/Universiteams/commit/76b29d346516e7205793b73513a858b57b277608)), closes [#313](https://github.com/team120/Universiteams/issues/313)
+
 ## [1.11.0](https://github.com/team120/Universiteams/compare/v1.10.0...v1.11.0) (2026-12-08)
 
 
