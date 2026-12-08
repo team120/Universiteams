@@ -98,6 +98,12 @@ Each project in `GET /projects` carries a `summary` instead of the full `descrip
 $ make down-dv
 ```
 
+### Seed data
+
+A fresh database is seeded by the `SeedDb` migration with 20 users plus the super admin, 14 projects and 51 generated ones (65 in total, ids 15 to 65; `src/database/seed-projects.ts`), so search, filters and pagination have data to show. They carry enrollments, pending requests, invitations and favorites for `user1` and `user2`. The generated projects load in every environment except tests: the e2e tests (`NODE_ENV=test`) seed only the original 14 projects, because they count on them.
+
+The seed runs once, as a migration. A database that already recorded `SeedDb` (a current dev, staging or production database) doesn't get the generated projects. In dev, run `make clean-dv` and `make dev` to re-seed. Staging and production get them from a separate migration, tracked in team120/Universiteams#313.
+
 ### Upgrading from Postgres 12
 
 Every environment runs Postgres 18. A dev database that Postgres 12 created doesn't start on it: the `postgres` container exits with `Error: in 18+, these Docker images are configured to store database data in a format which is compatible with "pg_ctlcluster"`. That database only holds seed data, so delete it, and the app seeds a new one at startup:
