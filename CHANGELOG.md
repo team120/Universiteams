@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.10.0](https://github.com/team120/Universiteams/compare/v1.9.0...v1.10.0) (2026-12-08)
+
+
+### Features
+
+* **infra:** back up the database nightly to OCI Object Storage ([#299](https://github.com/team120/Universiteams/issues/299)) ([181db2b](https://github.com/team120/Universiteams/commit/181db2b062626c4f9434b25f8b1bd301777a4322))
+
 ## [v1.9.0] - 2026-12-07
 
 Relaunches production on Oracle Cloud (OCI) Always Free.
