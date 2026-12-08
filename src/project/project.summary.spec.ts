@@ -15,7 +15,7 @@ describe('projectSummary', () => {
         '<p>Usa <a href="https://example.com" title="A > B">Arduino</a>.</p>',
         'Usa Arduino.',
       ],
-      ["<p data-x='1 > 0'>Uno</p><div title=\"a>b\">Dos</div>", 'Uno Dos'],
+      ['<p data-x=\'1 > 0\'>Uno</p><div title="a>b">Dos</div>', 'Uno Dos'],
       ['<style media="a > b">p {}</style>Texto', 'Texto'],
       ['\n  <p>Uno\n\t dos</p>\n  ', 'Uno dos'],
       ['Datos &amp; redes', 'Datos & redes'],

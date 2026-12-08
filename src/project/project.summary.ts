@@ -3,13 +3,18 @@ export const summaryMaxLength = 160;
 // Tags that end a block of text: they become a space so words don't merge
 const blockTags =
   'address|article|aside|blockquote|br|dd|div|dl|dt|figcaption|figure|footer|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|table|tbody|td|tfoot|th|thead|tr|ul';
+// The inside of a tag, where a quoted attribute value may hold a ">"
+const tagContent = `(?:[^>"']|"[^"]*"|'[^']*')*`;
 const blockTagPattern = new RegExp(
-  `<\\/?(?:${blockTags})(?:\\s[^>]*)?\\/?>`,
+  `<\\/?(?:${blockTags})(?:\\s${tagContent})?\\/?>`,
   'gi',
 );
-const nonTextElementPattern = /<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi;
+const nonTextElementPattern = new RegExp(
+  `<(script|style)\\b${tagContent}>[\\s\\S]*?<\\/\\1\\s*>`,
+  'gi',
+);
 const commentPattern = /<!--[\s\S]*?-->/g;
-const tagPattern = /<[^>]*>/g;
+const tagPattern = new RegExp(`<${tagContent}>`, 'g');
 const entityPattern = /&(?:#(\d+)|#x([0-9a-f]+)|([a-z]+));/gi;
 const namedEntities = new Map([
   ['amp', '&'],
