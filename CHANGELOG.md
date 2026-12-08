@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.11.0](https://github.com/team120/Universiteams/compare/v1.10.0...v1.11.0) (2026-12-08)
+
+
+### Features
+
+* **projects:** add a plain-text summary to each project in the list ([#309](https://github.com/team120/Universiteams/issues/309)) ([b2ea11c](https://github.com/team120/Universiteams/commit/b2ea11ce4a5ac24cb70b1661bafc6d78c936725d))
+* **seed:** add about 50 generated projects to the dev seed ([#312](https://github.com/team120/Universiteams/issues/312)) ([76344d0](https://github.com/team120/Universiteams/commit/76344d05d901464ae5c878beae1aa12dec2d63d0))
+
 ## [1.10.0](https://github.com/team120/Universiteams/compare/v1.9.0...v1.10.0) (2026-12-08)
 
 
