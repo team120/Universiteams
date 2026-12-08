@@ -146,9 +146,36 @@ Production runs on an Oracle Cloud (OCI) Always Free Ampere A1 VM in `ca-montrea
 - [`terraform/README.md`](terraform/README.md): provision the VM, its network and volume, and check that it stays free.
 - [`ansible/README.md`](ansible/README.md): configure the host, deploy a version, roll back, and back up and restore the database.
 
+### Releasing
+
+[release-please](https://github.com/googleapis/release-please-action) prepares each release from the Conventional Commits merged to `main`, which are the squash-merged PR titles. After each merge, the **Universiteams Release** workflow keeps a release PR open, titled like `chore(main): release 1.10.0`. It holds the next version, its `CHANGELOG.md` entry, and the `version` in `package.json` and `package-lock.json`. CI runs on it like on any PR.
+
+**To release**, merge the release PR. The workflow then tags the merge commit (`v1.10.0`) and publishes a GitHub release, and the tag starts CD, which deploys it.
+
+- `feat` bumps the minor version, `fix` the patch, and a breaking change (`feat!:`, or a `BREAKING CHANGE:` footer) the major.
+- Only `feat` and `fix` appear in the changelog, under Features and Fixes. If everything merged since the last release is of other types, such as `build`, `chore` or `docs`, no release PR opens: it ships with the next `feat` or `fix`, or you force a version (below).
+- Don't edit `CHANGELOG.md` by hand; the release PR adds each entry. To give a release an introduction, like v1.9.0's, edit its GitHub release after it's published.
+
+**To force a version**, put a `Release-As: 2.0.0` footer on its own line at the end of the squash commit message when you merge a PR. The release PR then proposes that version. Use it on a `feat` or `fix` PR: on a `chore` PR it also works, but adds a "chore" section to the changelog.
+
+**To make a prerelease**, tag a commit on `main` by hand:
+
+```bash
+$ git tag -a v1.10.0-rc.1 -m v1.10.0-rc.1 <commit>
+$ git push origin v1.10.0-rc.1
+```
+
+CD publishes its image without deploying it (see [Building images](#building-images)). release-please ignores the tag, so the changelog and the release PR don't change.
+
+#### Release automation setup
+
+The workflow authenticates as the team120 release GitHub App, because tags and PRs created with the workflow's own `GITHUB_TOKEN` don't start other workflows. The App has read and write access to Contents, Pull requests and Issues, and each run's token is limited to this repository. Its Client ID is the repository variable `RELEASE_APP_CLIENT_ID`, and its private key is the repository secret `RELEASE_APP_PRIVATE_KEY`.
+
+The `release tags` ruleset lets only admins and the App create, move or delete `v*` tags, because a tag runs its own commit's CD workflow with the production secrets.
+
 ### Deploying
 
-Pushing a release tag such as `v1.9.0` builds the image and deploys it with Ansible. Only the CD workflow deploys; to roll back, run it by hand with an older version (see [`ansible/README.md`](ansible/README.md)).
+A release tag such as `v1.10.0` builds the image and deploys it with Ansible. Only the CD workflow deploys; to roll back, run it by hand with an older version (see [`ansible/README.md`](ansible/README.md)).
 
 ### Setup and Running the app
 
@@ -258,6 +285,7 @@ Dependabot version-update PRs are paused (`open-pull-requests-limit: 0` in `.git
 | :whale: Docker                     | Separates the app from the infrastructure with containers     |
 | :cloud: Terraform                  | Infrastructure as code tool to manage the infra in any cloud  |
 | :wrench: Ansible                   | Configures the production host and deploys each release       |
+| :label: release-please             | Versions, changelogs and tags each release from the commits   |
 | :earth_americas: Oracle Cloud      | OCI Always Free Ampere A1 (arm64) VM that hosts production    |
 
 ## Authors
