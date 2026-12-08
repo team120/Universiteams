@@ -13,6 +13,7 @@ Tooling runs inside Docker; the host has no `node_modules`. Test and check targe
 ## Conventions
 
 - Commits and PR titles follow Conventional Commits. PRs are squash-merged.
+- Each `feat` and `fix` PR title becomes a `CHANGELOG.md` entry, so write it for someone reading the changelog. release-please writes `CHANGELOG.md` in its release PR; don't edit it by hand. See the README's Releasing section.
 - Code, comments, commits, and docs are in English. Business error messages (exceptions we throw) are in Spanish. Request validation details stay as class-validator writes them (English).
 - Every variable is documented in `docker.dev.env.example`. Env files are never committed.
 

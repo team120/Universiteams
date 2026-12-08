@@ -1,0 +1,36 @@
+name: Universiteams Release
+
+on:
+  push:
+    branches:
+      - main
+
+# The workflow's own GITHUB_TOKEN is unused: a tag or pull request it created wouldn't start CD or CI.
+permissions: {}
+
+# One run at a time, so two quick merges don't race on the release PR.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  # Keeps a release PR open with the next version, its CHANGELOG.md entry and the package.json version,
+  # from the Conventional Commits merged since the last release (release-please-config.json).
+  # Merging that PR makes the next run create the v* tag and its GitHub release; the tag starts CD.
+  release-please:
+    runs-on: ubuntu-latest
+    steps:
+      # A token of the team120 release App, for this repository only, with only these permissions.
+      # What it creates starts other workflows: CI on the release PR, and CD on the tag.
+      - name: Create the release App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write # push the release branch, create the tag and release
+          permission-pull-requests: write # open and update the release PR
+          permission-issues: write # label the release PR
+      - uses: googleapis/release-please-action@v5
+        with:
+          token: ${{ steps.app-token.outputs.token }}
