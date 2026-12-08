@@ -44,7 +44,12 @@ const truncate = (text: string) => {
   if (text[summaryMaxLength] === ' ') return `${cut}…`;
 
   const lastSpace = cut.lastIndexOf(' ');
-  return `${lastSpace > 0 ? cut.slice(0, lastSpace) : cut}…`;
+  if (lastSpace > 0) return `${cut.slice(0, lastSpace)}…`;
+
+  // A hard cut must not split a character outside the BMP in half
+  const lastCode = cut.charCodeAt(cut.length - 1);
+  const isHighSurrogate = lastCode >= 0xd800 && lastCode <= 0xdbff;
+  return `${isHighSurrogate ? cut.slice(0, -1) : cut}…`;
 };
 
 /**

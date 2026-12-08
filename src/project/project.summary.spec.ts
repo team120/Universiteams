@@ -68,9 +68,7 @@ describe('projectSummary', () => {
       // The emoji takes two UTF-16 code units, at 159 and 160
       const word = `${'a'.repeat(summaryMaxLength - 1)}😀${'a'.repeat(10)}`;
 
-      expect(projectSummary(word)).toBe(
-        `${'a'.repeat(summaryMaxLength - 1)}…`,
-      );
+      expect(projectSummary(word)).toBe(`${'a'.repeat(summaryMaxLength - 1)}…`);
     });
 
     it('should count the decoded text, not the markup', () => {

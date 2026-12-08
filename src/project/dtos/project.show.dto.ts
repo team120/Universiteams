@@ -19,12 +19,13 @@ export class ProjectInListDto {
   language: ProjectLanguage;
   @Expose()
   web: string;
-  // Computed from the description, which the list doesn't expose
+  // Computed from the description, which the list doesn't expose. Left out
+  // where the description isn't loaded (e.g. a user's projects)
   @Expose()
-  @Transform(({ obj }: { obj: { description?: string } }) =>
-    projectSummary(obj.description),
+  @Transform(({ obj }: { obj: { description?: string | null } }) =>
+    obj.description === undefined ? undefined : projectSummary(obj.description),
   )
-  summary: string | null;
+  summary?: string | null;
   @ExposeType(Number)
   userCount: number;
   @ExposeType(Number)
@@ -59,7 +60,7 @@ export class ProjectInListDto {
 export class ProjectSingleDto extends ProjectInListDto {
   // A single project has the full description instead
   @Exclude()
-  summary: string | null;
+  summary?: string | null;
   @Expose()
   description: string;
 }
