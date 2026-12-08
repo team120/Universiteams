@@ -6,8 +6,9 @@ Terraform creates the production VM ([`../terraform/README.md`](../terraform/REA
 | :------- | :----------- | :----- |
 | `host.yml` | Formats the data volume if it's blank and mounts it at `/srv/data`; installs the pinned Docker Engine; rotates container logs; allows only key-based SSH; turns on unattended upgrades; backs up the database nightly (below) | `make host`, once per new instance and after changing `host.yml` or `group_vars/all.yml`. A second run changes nothing. |
 | `deploy.yml` | Copies the compose file, the Traefik configuration and `docker.prod.env` to `/opt/universiteams`, then starts one version of the API and waits until every service is running | Only by the CD workflow: on each release tag, or by hand to roll back (below). It refuses to run anywhere else. |
+| `reset-db.yml` | Replaces the database with a newly seeded one, keeping the current one as `previous`. It refuses once anyone has signed up | `make reset-db`, after a seed change, while production holds only seed data (see [Reset the database to the seed](#reset-the-database-to-the-seed)) |
 
-Settings shared by both are in `group_vars/all.yml`.
+Settings shared by all of them are in `group_vars/all.yml`.
 
 ## Setup
 
@@ -183,6 +184,39 @@ $ dc() { docker compose -p universiteams -f docker-compose.prod.yml "$@"; }
    ```bash
    $ dc exec -T postgres sh -c 'dropdb -U "$POSTGRES_USER" previous' && rm ~/latest.dump
    ```
+
+## Reset the database to the seed
+
+The seed runs once, as the `SeedDb` migration, so a database that already has it doesn't get later changes to it. While production holds nothing but seed data, it gets a seed change from a database seeded again:
+
+```bash
+$ make reset-db
+```
+
+It asks you to type `reset`, then:
+
+1. Refuses unless the super admin, whom the seed creates last, is the newest user. Anyone who signed up since would be deleted. Once there are real users, ship a seed change as a migration instead.
+2. Refuses if a database named `previous` is left from an earlier reset or restore. Drop it as below once you're sure it isn't needed.
+3. Backs up the database now, as the nightly timer does, and stops if the backup fails.
+4. Stops the API, renames the database to `previous` and creates an empty one. The API runs every migration on it when it starts, the seed included. The API is down for about a minute.
+5. Checks that the new database holds the seed and prints its counts. If anything fails along the way, it puts the previous database back and starts the API on it.
+
+Don't run it while a deploy is running. The release that's deployed decides what the seed holds, so deploy a seed change before resetting.
+
+Once the API looks right, delete the old database, on the host with `dc` as in [Restore production](#restore-production):
+
+```bash
+$ dc exec -T postgres sh -c 'dropdb -U "$POSTGRES_USER" previous'
+```
+
+To go back to it instead, swap the two databases with the API stopped, then delete `seeded`, the database the reset created, the same way:
+
+```bash
+$ dc stop app
+$ dc exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d postgres -v ON_ERROR_STOP=1 --single-transaction \
+    -c "ALTER DATABASE \"$POSTGRES_DB\" RENAME TO seeded" -c "ALTER DATABASE previous RENAME TO \"$POSTGRES_DB\""'
+$ dc start app
+```
 
 ## Replacing the instance
 
