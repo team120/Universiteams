@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.12.1](https://github.com/team120/Universiteams/compare/v1.12.0...v1.12.1) (2026-12-08)
+
+
+### Fixes
+
+* **logging:** stop writing session cookies to the request logs ([#321](https://github.com/team120/Universiteams/issues/321)) ([7e3bb82](https://github.com/team120/Universiteams/commit/7e3bb82b1da6d7e141e2078eb51a2f96039a92a8))
+
 ## [1.12.0](https://github.com/team120/Universiteams/compare/v1.11.0...v1.12.0) (2026-12-08)
 
 
