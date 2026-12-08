@@ -11,7 +11,7 @@ import { RedisHealthIndicator } from './redis.health';
 const checkTimeoutMs = 1000;
 
 @ApiTags('health')
-@Controller('health')
+@Controller()
 export class HealthController {
   constructor(
     private readonly health: HealthCheckService,
@@ -19,12 +19,20 @@ export class HealthController {
     private readonly redis: RedisHealthIndicator,
   ) {}
 
-  // For monitoring from outside: 503 when Postgres or Redis is down. The container
-  // healthcheck doesn't use it: Traefik stops routing to an unhealthy container, so a
-  // Redis outage would take down routes that don't need Redis.
-  @Get()
+  // Liveness: the process answers. It checks no dependency, so an outage of Postgres
+  // or Redis never marks the container unhealthy. The Docker healthcheck uses it.
+  @Get('livez')
   @HealthCheck()
-  check() {
+  live() {
+    return this.health.check([]);
+  }
+
+  // Readiness: Postgres and Redis answer, or 503. External monitoring polls it. With a
+  // single replica it doesn't gate traffic: Traefik would drop the only instance, so a
+  // Redis outage would take down the routes that don't need Redis.
+  @Get('readyz')
+  @HealthCheck()
+  ready() {
     return this.health.check([
       () => this.postgres.pingCheck('postgres', { timeout: checkTimeoutMs }),
       () => this.redis.pingCheck('redis', checkTimeoutMs),

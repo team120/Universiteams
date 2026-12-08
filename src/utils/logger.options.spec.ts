@@ -19,10 +19,15 @@ class SessionController {
   }
 }
 
-@Controller('health')
+@Controller()
 class HealthProbeController {
-  @Get()
-  check() {
+  @Get('livez')
+  live() {
+    return { status: 'ok' };
+  }
+
+  @Get('readyz')
+  ready() {
     return { status: 'ok' };
   }
 }
@@ -105,8 +110,9 @@ describe('pinoHttpOptions', () => {
   });
 
   it('leaves health probes out of the request lines', async () => {
-    await request(app.getHttpServer()).get('/health').expect(200);
-    await request(app.getHttpServer()).get('/health?probe=1').expect(200);
+    await request(app.getHttpServer()).get('/livez').expect(200);
+    await request(app.getHttpServer()).get('/readyz').expect(200);
+    await request(app.getHttpServer()).get('/readyz?probe=1').expect(200);
     await request(app.getHttpServer()).get('/session').expect(200);
 
     const completedUrls = lines

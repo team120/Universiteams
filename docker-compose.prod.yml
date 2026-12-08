@@ -44,8 +44,10 @@ services:
     env_file:
       - docker.prod.env
     # The API listens once every module, the database connection included, has started.
+    # /livez checks only the process: Traefik stops routing to an unhealthy container, so
+    # a dependency check here would turn a Redis outage into a full one (see README).
     healthcheck:
-      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:3000/docs']
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:3000/livez']
       interval: 30s
       timeout: 5s
       retries: 3
