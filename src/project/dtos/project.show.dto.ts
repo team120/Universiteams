@@ -1,10 +1,11 @@
-import { Exclude, Expose } from 'class-transformer';
+import { Exclude, Expose, Transform } from 'class-transformer';
 import { ResearchDepartmentShowDto } from '../../research-department/dtos/department.show.dto';
 import { EnrollmentShowDto } from '../../enrollment/dtos/enrollment.show.dto';
 import { InterestShowDto } from '../../interest/dtos/interest.show.dto';
 import { ProjectLanguage, ProjectType } from '../project.entity';
 import { ExposeType } from '../../utils/decorators/expose-type.decorator';
 import { RequestState } from '../../enrollment/enrollment.entity';
+import { projectSummary } from '../project.summary';
 
 @Exclude()
 export class ProjectInListDto {
@@ -18,6 +19,12 @@ export class ProjectInListDto {
   language: ProjectLanguage;
   @Expose()
   web: string;
+  // Computed from the description, which the list doesn't expose
+  @Expose()
+  @Transform(({ obj }: { obj: { description?: string } }) =>
+    projectSummary(obj.description),
+  )
+  summary: string | null;
   @ExposeType(Number)
   userCount: number;
   @ExposeType(Number)
@@ -50,6 +57,9 @@ export class ProjectInListDto {
 
 @Exclude()
 export class ProjectSingleDto extends ProjectInListDto {
+  // A single project has the full description instead
+  @Exclude()
+  summary: string | null;
   @Expose()
   description: string;
 }
