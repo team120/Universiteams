@@ -94,8 +94,9 @@ export class Seed {
         users,
         interests,
       );
-      await this.projectRepo.save(extra.projects);
-      await this.favoriteRepo.save(extra.favorites);
+      // save() sets the stored ids on these same instances
+      await this.projectRepo.save(extra);
+      await this.favoriteRepo.save(this.extraFavoritesFactory(extra, users));
     }
 
     const posts = this.postsFactory(projects, users);
@@ -924,10 +925,8 @@ export class Seed {
         ),
       ) + 1,
     );
-    const favorites: Favorite[] = [];
 
-    const projects = projectsData.map((data) => {
-      const projectId = projectIdGen.next();
+    return projectsData.map((data) => {
       const others = memberPool.filter((key) => key !== data.leader);
       const members = Array.from(
         { length: data.size - 1 },
@@ -976,18 +975,8 @@ export class Seed {
         throw new Error(`Seed project "${data.name}" repeats a user`);
       }
 
-      for (const user of data.favoritedBy ?? []) {
-        favorites.push(
-          this.favoriteRepo.create({
-            projectId,
-            userId: users[user].id,
-            creationDate: data.creationDate,
-          }),
-        );
-      }
-
       return this.projectRepo.create({
-        id: projectId,
+        id: projectIdGen.next(),
         name: data.name,
         type: data.type,
         creationDate: data.creationDate,
@@ -1000,8 +989,33 @@ export class Seed {
         description: data.description,
       });
     });
+  }
 
-    return { projects, favorites };
+  // Favorites of the extra projects, built from the saved projects so each one
+  // points at the id its project was stored with. Project names are unique.
+  private extraFavoritesFactory(
+    savedProjects: Project[],
+    users: Awaited<ReturnType<typeof this.usersFactory>>,
+    projectsData: SeedExtraProject[] = extraProjects,
+  ) {
+    const projectsByName = new Map(
+      savedProjects.map((project) => [project.name, project]),
+    );
+
+    return projectsData.flatMap((data) => {
+      const project = projectsByName.get(data.name);
+      if (!project) {
+        throw new Error(`Seed project "${data.name}" wasn't saved`);
+      }
+
+      return (data.favoritedBy ?? []).map((user) =>
+        this.favoriteRepo.create({
+          projectId: project.id,
+          userId: users[user].id,
+          creationDate: data.creationDate,
+        }),
+      );
+    });
   }
 
   private async usersFactory(

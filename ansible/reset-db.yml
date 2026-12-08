@@ -1,0 +1,211 @@
+---
+# Replaces the production database with a newly seeded one, for a seed change while
+# production holds nothing but seed data. The API runs every migration when it starts on
+# the empty database, SeedDb included. It refuses once anyone has signed up, backs up
+# first, and keeps the current database as `previous`. Run it with `make reset-db`, and
+# see README.md, "Reset the database to the seed".
+- name: Reset the database to the seed
+  hosts: all
+  vars_prompt:
+    - name: confirm
+      prompt: >-
+        This replaces the production database with a newly seeded one and keeps the
+        current one as previous. Type reset to go on
+      private: false
+  vars:
+    compose_file: docker-compose.prod.yml
+    # How long the API may take to run its migrations, seed included, and turn healthy.
+    app_wait_timeout: 300
+    # psql in the Postgres container, reading SQL from stdin. In that SQL, :"db" is the
+    # API's database. Renaming or creating it needs a connection to another database.
+    psql: >-
+      exec psql --username="$POSTGRES_USER" --set=db="$POSTGRES_DB" --set=ON_ERROR_STOP=1
+      --no-psqlrc --no-align --tuples-only --quiet
+    psql_app_db: [sh, -c, '{{ psql }} --dbname="$POSTGRES_DB"']
+    psql_postgres_db: [sh, -c, '{{ psql }} --dbname=postgres']
+    # One name|count line each. The seed creates the super admin last, so a user with a
+    # higher id signed up afterwards.
+    count_sql: |
+      SELECT 'super_admins', count(*) FROM "user" WHERE "systemRole" = 'super_admin'
+      UNION ALL
+      SELECT 'users_after_super_admin', count(*) FROM "user"
+      WHERE id > (SELECT max(id) FROM "user" WHERE "systemRole" = 'super_admin')
+      UNION ALL SELECT 'users', count(*) FROM "user"
+      UNION ALL SELECT 'projects', count(*) FROM project
+      UNION ALL SELECT 'favorites', count(*) FROM favorite;
+  module_defaults:
+    community.docker.docker_compose_v2:
+      project_src: "{{ deploy_dir }}"
+      project_name: universiteams
+      files:
+        - "{{ compose_file }}"
+    # It returns a command's exit code without failing, hence each task's failed_when.
+    community.docker.docker_compose_v2_exec:
+      project_src: "{{ deploy_dir }}"
+      project_name: universiteams
+      files:
+        - "{{ compose_file }}"
+      service: postgres
+
+  tasks:
+    - name: Require confirmation
+      ansible.builtin.assert:
+        that: confirm == 'reset'
+        fail_msg: Nothing changed. Type reset to replace the database.
+        quiet: true
+
+    - name: Count the users and projects
+      community.docker.docker_compose_v2_exec:
+        argv: "{{ psql_app_db }}"
+        stdin: "{{ count_sql }}"
+      register: current
+      changed_when: false
+      failed_when: current.rc != 0
+
+    - name: Show the current counts
+      ansible.builtin.debug:
+        msg: "{{ dict(current.stdout.splitlines() | map('split', '|')) }}"
+
+    # A reset would delete anyone who signed up. Once there are real users, a seed change
+    # reaches production as a migration instead.
+    - name: Require that production holds only seed users
+      ansible.builtin.assert:
+        that:
+          - counts.super_admins == '1'
+          - counts.users_after_super_admin == '0'
+        fail_msg: >-
+          Nothing changed. Production holds users the seed didn't create (super admins:
+          {{ counts.super_admins }}, users newer than the super admin:
+          {{ counts.users_after_super_admin }}), so ship the seed change as a migration
+          instead.
+        quiet: true
+      vars:
+        counts: "{{ dict(current.stdout.splitlines() | map('split', '|')) }}"
+
+    - name: Look for a database named previous
+      community.docker.docker_compose_v2_exec:
+        argv: "{{ psql_postgres_db }}"
+        stdin: SELECT count(*) FROM pg_database WHERE datname = 'previous';
+      register: leftover
+      changed_when: false
+      failed_when: leftover.rc != 0
+
+    # An earlier reset or restore leaves it behind once it has served its purpose.
+    - name: Require that no previous database is left over
+      ansible.builtin.assert:
+        that: leftover.stdout == '0'
+        fail_msg: >-
+          Nothing changed. A database named previous is left from an earlier reset or
+          restore. If it's no longer needed, drop it (README.md, "Reset the database to the
+          seed") and run this again.
+        quiet: true
+
+    # systemctl waits for the oneshot service, so a failed backup stops here, before
+    # anything changes. restarted runs it even if it already ran today.
+    - name: Back up the database
+      become: true
+      ansible.builtin.systemd_service:
+        name: universiteams-backup.service
+        state: restarted
+      tags: backup
+
+    - name: Replace the database
+      block:
+        - name: Stop the API
+          community.docker.docker_compose_v2:
+            services:
+              - app
+            state: stopped
+
+        - name: Keep the current database as previous
+          community.docker.docker_compose_v2_exec:
+            argv: "{{ psql_postgres_db }}"
+            stdin: ALTER DATABASE :"db" RENAME TO previous;
+          register: rename
+          failed_when: rename.rc != 0
+
+        - name: Create an empty database
+          community.docker.docker_compose_v2_exec:
+            argv: "{{ psql_postgres_db }}"
+            stdin: CREATE DATABASE :"db";
+          register: create
+          failed_when: create.rc != 0
+
+        # The API runs its migrations, SeedDb included, before it listens, so once it's
+        # healthy the database is seeded.
+        - name: Start the API on the empty database
+          community.docker.docker_compose_v2:
+            services:
+              - app
+            state: present
+            wait: true
+            wait_timeout: "{{ app_wait_timeout }}"
+
+        - name: Count what the seed created
+          community.docker.docker_compose_v2_exec:
+            argv: "{{ psql_app_db }}"
+            stdin: "{{ count_sql }}"
+          register: seeded
+          changed_when: false
+          failed_when: seeded.rc != 0
+
+        - name: Require a seeded database
+          ansible.builtin.assert:
+            that:
+              - counts.super_admins == '1'
+              - counts.users_after_super_admin == '0'
+              - counts.projects | int > 0
+            fail_msg: "The new database doesn't hold the seed: {{ counts }}"
+            quiet: true
+          vars:
+            counts: "{{ dict(seeded.stdout.splitlines() | map('split', '|')) }}"
+
+      rescue:
+        - name: Stop the API
+          community.docker.docker_compose_v2:
+            services:
+              - app
+            state: stopped
+
+        - name: Look for the previous database
+          community.docker.docker_compose_v2_exec:
+            argv: "{{ psql_postgres_db }}"
+            stdin: SELECT count(*) FROM pg_database WHERE datname = 'previous';
+          register: renamed
+          changed_when: false
+          failed_when: renamed.rc != 0
+
+        # No previous database existed before this run, so if there's one now this run
+        # renamed it, and the database under the API's name is the one this run created.
+        - name: Put the previous database back
+          community.docker.docker_compose_v2_exec:
+            argv: "{{ psql_postgres_db }}"
+            stdin: |
+              DROP DATABASE IF EXISTS :"db" WITH (FORCE);
+              ALTER DATABASE previous RENAME TO :"db";
+          when: renamed.stdout == '1'
+          register: restore
+          failed_when: restore.rc != 0
+
+        - name: Start the API on the previous database
+          community.docker.docker_compose_v2:
+            services:
+              - app
+            state: present
+            wait: true
+            wait_timeout: "{{ app_wait_timeout }}"
+
+        - name: Report the failure
+          ansible.builtin.fail:
+            msg: >-
+              The reset failed at "{{ ansible_failed_task.name }}", so the API is back on
+              the database it had before: {{ ansible_failed_result.msg
+              | default(ansible_failed_result.stderr | default('')) }}
+
+    - name: Show what the seed created
+      ansible.builtin.debug:
+        msg:
+          - "{{ dict(seeded.stdout.splitlines() | map('split', '|')) }}"
+          - >-
+            The old database is kept as previous. Once the API looks right, drop it
+            (README.md, "Reset the database to the seed").

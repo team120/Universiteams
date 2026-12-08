@@ -145,3 +145,9 @@ ansible-lint:
 host:
 	@test -n "$(INVENTORY)" || { echo "No host: run terraform apply, or pass INVENTORY=<ip>,"; exit 1; }
 	$(ANSIBLE_PLAYBOOK) -i "$(INVENTORY)" ansible/host.yml
+
+.PHONY: reset-db
+## reset-db:  Replace the production database with a newly seeded one, while it holds only seed data (see ansible/README.md)
+reset-db:
+	@test -n "$(INVENTORY)" || { echo "No host: run terraform apply, or pass INVENTORY=<ip>,"; exit 1; }
+	$(ANSIBLE_PLAYBOOK) -i "$(INVENTORY)" ansible/reset-db.yml
