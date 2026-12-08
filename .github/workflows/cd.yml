@@ -105,6 +105,17 @@ jobs:
           SUPER_ADMIN_EMAIL: ${{ secrets.SUPER_ADMIN_EMAIL }}
           SUPER_ADMIN_PASSWORD: ${{ secrets.SUPER_ADMIN_PASSWORD }}
         run: ./create-env-file.sh ENV=prod
+      # Grafana Alloy's environment, apart from the app's: neither sees the other's secrets.
+      # The endpoints and usernames are variables, from terraform/grafana's outputs.
+      - name: Create alloy.env
+        env:
+          PROMETHEUS_REMOTE_WRITE_URL: ${{ vars.PROMETHEUS_REMOTE_WRITE_URL }}
+          PROMETHEUS_USERNAME: ${{ vars.PROMETHEUS_USERNAME }}
+          LOKI_PUSH_URL: ${{ vars.LOKI_PUSH_URL }}
+          LOKI_USERNAME: ${{ vars.LOKI_USERNAME }}
+          GRAFANA_CLOUD_TOKEN: ${{ secrets.GRAFANA_CLOUD_TOKEN }}
+          POSTGRES_MONITOR_PASSWORD: ${{ secrets.POSTGRES_MONITOR_PASSWORD }}
+        run: ./create-alloy-env-file.sh
       # SERVER_SSH_KNOWN_HOSTS pins the host key, so the deploy never trusts an unknown host.
       - name: Set up SSH
         env:

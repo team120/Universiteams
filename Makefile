@@ -19,6 +19,9 @@ TAG ?= latest
 # its data volume. Compose resolves the relative path from the repo root.
 PROD_DATA_DIR := .prod-data
 PROD_COMPOSE = DATA_DIR='$(PROD_DATA_DIR)' API_TAG='$(TAG)' docker compose -p prod -f docker-compose.prod.yml
+# Also removes what `make obs` adds: Alloy, under its profile, and the services of
+# docker-compose.obs.yml, which this compose file doesn't list.
+PROD_DOWN = $(PROD_COMPOSE) --profile observability down --remove-orphans
 
 .PHONY: build-prod
 ## build-prod: Build the prod image for this machine's platform (same as make image)
@@ -44,29 +47,46 @@ prod: build-prod
 	mkdir -p '$(PROD_DATA_DIR)/postgres' '$(PROD_DATA_DIR)/letsencrypt'
 	$(PROD_COMPOSE) up --detach --remove-orphans
 
+# The prod stack with Alloy, shipping to the local Prometheus, Loki and Grafana of
+# docker-compose.obs.yml instead of Grafana Cloud.
+OBS_COMPOSE = $(PROD_COMPOSE) -f docker-compose.obs.yml --profile observability
+
+.PHONY: obs
+## obs:   Run the prod stack with Alloy shipping to a local Grafana (localhost:3001), to try alloy/config.alloy
+obs: build-prod
+	test -f alloy.env || cp alloy.env.example alloy.env
+	mkdir -p '$(PROD_DATA_DIR)/postgres' '$(PROD_DATA_DIR)/letsencrypt' '$(PROD_DATA_DIR)/node-textfile'
+	$(OBS_COMPOSE) up --detach --remove-orphans
+	@echo "Waiting for Postgres to accept connections..."
+	@until $(OBS_COMPOSE) exec -T postgres pg_isready --quiet --host=127.0.0.1; do sleep 2; done
+	@# The monitor role, with the password Alloy has, sent on psql's input as deploy.yml does.
+	{ printf "\\set monitor_password '%s'\n" "$$($(OBS_COMPOSE) exec -T alloy printenv POSTGRES_MONITOR_PASSWORD)"; \
+		cat alloy/monitor-role.sql; } \
+		| $(OBS_COMPOSE) exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 --quiet -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
+
 ## down-dv: Tear down dev environment without deleting data volumes
 down-dv:
 	- docker compose -p dev -f docker-compose.dev.yml down
 	- sudo rm -rf dist
 
-## down-pd: Tear down prod environment without deleting its data
+## down-pd: Tear down prod environment (and make obs) without deleting its data
 down-pd:
-	$(PROD_COMPOSE) down
+	$(PROD_DOWN)
 
 ## clean-dv: Stop and remove both containers and data volumes from dev environment
 clean-dv:
 	- docker compose -p dev -f docker-compose.dev.yml down -v
 	- sudo rm -rf dist
 
-## clean-pd: Stop and remove both containers and data from prod environment
+## clean-pd: Stop and remove both containers and data from prod environment (and make obs)
 clean-pd:
-	$(PROD_COMPOSE) down -v
+	$(PROD_DOWN) -v
 	- sudo rm -rf './$(PROD_DATA_DIR)'
 
 ## wipe: Erase universiteams service image
 wipe:
 	- docker compose -p dev -f docker-compose.dev.yml down
-	- $(PROD_COMPOSE) down
+	- $(PROD_DOWN)
 	- docker image rm -f $(shell docker image ls --filter label=org.opencontainers.image.vendor=universiteams -q)
 
 .PHONY: test

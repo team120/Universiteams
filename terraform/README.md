@@ -10,6 +10,8 @@ Terraform provisions the production host on Oracle Cloud Infrastructure, in the 
 
 It doesn't configure the host. Ansible does that ([#283](https://github.com/team120/Universiteams/issues/283)).
 
+The Grafana Cloud resources for observability are a separate root module, with its own state: [`grafana/`](grafana/README.md).
+
 The tenancy is on Pay As You Go, so anything beyond the [Always Free limits](https://docs.oracle.com/en-us/iaas/Content/FreeTier/resourceref.htm) is billed. `terraform plan` shows no cost, so these guardrails keep compute and block storage free by construction:
 
 | Guardrail | When it acts |

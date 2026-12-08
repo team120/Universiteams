@@ -1,0 +1,15 @@
+# The local Grafana's data sources (docker-compose.obs.yml), under the UIDs of a Grafana
+# Cloud stack's own Prometheus and Loki, so a dashboard built here works there unchanged.
+apiVersion: 1
+datasources:
+  - name: grafanacloud-prom
+    uid: grafanacloud-prom
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+  - name: grafanacloud-logs
+    uid: grafanacloud-logs
+    type: loki
+    access: proxy
+    url: http://loki:3100

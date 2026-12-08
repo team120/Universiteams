@@ -21,6 +21,10 @@ services:
       - --certificatesresolvers.myresolver.acme.caserver=https://acme-v02.api.letsencrypt.org/directory
       - --certificatesresolvers.myresolver.acme.email=alejandrorecalde5@gmail.com
       - --certificatesresolvers.myresolver.acme.storage=/letsencrypt/acme.json
+      # Prometheus metrics for Alloy, on an entrypoint whose port isn't published.
+      - --entrypoints.metrics.address=:8082
+      - --metrics.prometheus=true
+      - --metrics.prometheus.entrypoint=metrics
     ports:
       - 443:443
       - 80:80
@@ -83,3 +87,44 @@ services:
   redis:
     image: redis:8.8.5-alpine
     restart: unless-stopped
+  # Grafana Alloy ships the logs and metrics to Grafana Cloud (alloy/config.alloy, README
+  # "Observability"). Its profile keeps it out of `make prod`, which has nowhere to ship
+  # them: deploy.yml and `make obs` turn it on.
+  alloy:
+    image: grafana/alloy:v1.22.0
+    profiles:
+      - observability
+    restart: unless-stopped
+    # docker-compose.obs.yml repeats these flags: change both.
+    command:
+      - run
+      - --storage.path=/var/lib/alloy/data
+      - --disable-reporting
+      - /etc/alloy/config.alloy
+    # The host's metrics are labeled with this name: a fixed one keeps the same series
+    # when the container is recreated.
+    hostname: universiteams-api
+    env_file:
+      - alloy.env
+    # cAdvisor reads every container's cgroup and the host's disks.
+    privileged: true
+    volumes:
+      - ./alloy:/etc/alloy:ro
+      # The write-ahead log and the log positions, so a restart neither loses nor resends.
+      - alloy-data:/var/lib/alloy/data
+      # The host, read-only, for the node exporter and cAdvisor.
+      - /:/rootfs:ro
+      - /sys:/sys:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      # cAdvisor asks containerd, under Docker, for each container's details.
+      - /run/containerd:/run/containerd:ro
+      - /var/lib/docker:/var/lib/docker:ro
+      - /dev/disk:/dev/disk:ro
+      # The host's journal, which systemd finds by the machine ID.
+      - /var/log/journal:/var/log/journal:ro
+      - /etc/machine-id:/etc/machine-id:ro
+      # The nightly backup's result (ansible/templates/universiteams-backup.sh.j2).
+      - ${DATA_DIR:?Set DATA_DIR to the data volume's mount point}/node-textfile:/textfile:ro
+
+volumes:
+  alloy-data:

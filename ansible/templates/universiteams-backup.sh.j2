@@ -25,7 +25,8 @@ if [ -z "$container" ]; then
 fi
 
 dump=$(mktemp)
-trap 'rm -f "$dump"' EXIT
+metrics=""
+trap 'rm -f "$dump" "$metrics"' EXIT
 
 # pg_dump's custom format is compressed, and pg_restore can restore all or part of it.
 docker exec "$container" sh -c \
@@ -41,4 +42,21 @@ name="universiteams-$(date -u +%Y-%m-%dT%H%M%SZ).dump"
     --bucket-name {{ backup_bucket }} --name "$name" --file "$dump" \
     --force --no-multipart > /dev/null
 
-echo "Uploaded $name ($(stat --format=%s "$dump") bytes) to {{ backup_bucket }}."
+size=$(stat --format=%s "$dump")
+echo "Uploaded $name ($size bytes) to {{ backup_bucket }}."
+
+# Alloy reads this file every minute, and an alert fires when the last success is over a
+# day old (README "Observability"). Written aside and renamed, so it's never read half
+# written: Alloy reads only the .prom files.
+textfile_dir={{ data_dir }}/node-textfile
+metrics=$(mktemp --tmpdir="$textfile_dir")
+cat > "$metrics" << METRICS
+# HELP universiteams_backup_last_success_timestamp_seconds When the last backup was uploaded.
+# TYPE universiteams_backup_last_success_timestamp_seconds gauge
+universiteams_backup_last_success_timestamp_seconds $(date +%s)
+# HELP universiteams_backup_last_size_bytes The size of the last uploaded backup.
+# TYPE universiteams_backup_last_size_bytes gauge
+universiteams_backup_last_size_bytes $size
+METRICS
+chmod 0644 "$metrics"
+mv "$metrics" "$textfile_dir/backup.prom"

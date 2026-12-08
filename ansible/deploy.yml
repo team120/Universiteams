@@ -1,18 +1,36 @@
 ---
 # Deploys one released version of the API. Only the CD workflow runs it: on a release tag,
-# or manually with a version to roll back (see README). It needs docker.prod.env in the
-# repo root, which CD writes with create-env-file.sh, and a host configured by host.yml.
+# or manually with a version to roll back (see README). It needs docker.prod.env and
+# alloy.env in the repo root, which CD writes with create-env-file.sh and
+# create-alloy-env-file.sh, and a host configured by host.yml.
 - name: Deploy the API
   hosts: all
+  # A deploy failing after Alloy's configuration changed still restarts Alloy, which a
+  # rerun wouldn't do: it would find the file already changed.
+  force_handlers: true
   vars:
     repo_dir: "{{ playbook_dir }}/.."
     compose_file: docker-compose.prod.yml
     app_image: ghcr.io/team120/universiteams-api
     expected_services:
+      - alloy
       - app
       - postgres
       - redis
       - reverse-proxy
+
+  handlers:
+    - name: Restart Alloy
+      community.docker.docker_compose_v2:
+        project_src: "{{ deploy_dir }}"
+        project_name: universiteams
+        files:
+          - "{{ compose_file }}"
+        profiles:
+          - observability
+        services:
+          - alloy
+        state: restarted
 
   tasks:
     # One deploy path keeps deploys in order: GitHub runs one production job at a time,
@@ -32,19 +50,27 @@
         fail_msg: "Pass a released version without the v, such as -e api_tag=1.9.0."
         quiet: true
 
-    - name: Find docker.prod.env on the controller
+    - name: Find the environment files on the controller
       ansible.builtin.stat:
-        path: "{{ repo_dir }}/docker.prod.env"
+        path: "{{ repo_dir }}/{{ item }}"
       delegate_to: localhost
-      register: env_file
+      loop:
+        - docker.prod.env
+        - alloy.env
+      register: env_files
 
-    - name: Require docker.prod.env
+    - name: Require the environment files
       ansible.builtin.assert:
         that:
-          - env_file.stat.isreg | default(false)
-          - env_file.stat.readable
-        fail_msg: docker.prod.env must be a readable file in the repo root. Create it with create-env-file.sh.
+          - item.stat.isreg | default(false)
+          - item.stat.readable
+        fail_msg: >-
+          {{ item.item }} must be a readable file in the repo root. Create docker.prod.env
+          with create-env-file.sh, and alloy.env with create-alloy-env-file.sh.
         quiet: true
+      loop: "{{ env_files.results }}"
+      loop_control:
+        label: "{{ item.item }}"
 
     - name: Find the data volume
       ansible.builtin.stat:
@@ -96,6 +122,7 @@
       loop:
         - "{{ deploy_dir }}"
         - "{{ deploy_dir }}/traefik"
+        - "{{ deploy_dir }}/alloy"
 
     - name: Copy the compose file
       ansible.builtin.copy:
@@ -109,11 +136,22 @@
         dest: "{{ deploy_dir }}/traefik/traefik.dynamic.yaml"
         mode: "0644"
 
-    - name: Copy the environment file
+    # Compose doesn't see a change to a mounted file, so Alloy restarts to load it.
+    - name: Copy the Alloy configuration
       ansible.builtin.copy:
-        src: "{{ repo_dir }}/docker.prod.env"
-        dest: "{{ deploy_dir }}/docker.prod.env"
+        src: "{{ repo_dir }}/alloy/config.alloy"
+        dest: "{{ deploy_dir }}/alloy/config.alloy"
+        mode: "0644"
+      notify: Restart Alloy
+
+    - name: Copy the environment files
+      ansible.builtin.copy:
+        src: "{{ repo_dir }}/{{ item }}"
+        dest: "{{ deploy_dir }}/{{ item }}"
         mode: "0600"
+      loop:
+        - docker.prod.env
+        - alloy.env
       no_log: true
 
     # Compose reads this .env for the ${API_TAG} and ${DATA_DIR} in the compose file.
@@ -134,6 +172,8 @@
         project_name: universiteams
         files:
           - "{{ compose_file }}"
+        profiles:
+          - observability
         state: present
         pull: missing
         remove_orphans: true
@@ -153,3 +193,33 @@
       vars:
         running_services: "{{ compose.containers | selectattr('State', 'equalto', 'running') | map(attribute='Service') | sort }}"
         app_images: "{{ compose.containers | selectattr('Service', 'equalto', 'app') | map(attribute='Image') | list }}"
+
+    # Alloy's Postgres exporter signs in as monitor, with the password in alloy.env. psql
+    # reads the password on its input, ahead of alloy/monitor-role.sql, so it's in no
+    # command line. create-alloy-env-file.sh allows no quote in it. Retries while
+    # Postgres starts, after a restart.
+    - name: Create or update the monitor role
+      community.docker.docker_compose_v2_exec:
+        project_src: "{{ deploy_dir }}"
+        project_name: universiteams
+        files:
+          - "{{ compose_file }}"
+        service: postgres
+        argv:
+          - sh
+          - -c
+          - psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+        stdin: |-
+          \set monitor_password '{{ monitor_password }}'
+          {{ lookup('ansible.builtin.file', repo_dir ~ '/alloy/monitor-role.sql') }}
+      vars:
+        monitor_password: >-
+          {{ lookup('ansible.builtin.file', repo_dir ~ '/alloy.env')
+             | regex_findall("^POSTGRES_MONITOR_PASSWORD='(.+)'$", multiline=True) | first }}
+      register: monitor_role
+      until: monitor_role.rc == 0
+      retries: 12
+      delay: 5
+      failed_when: monitor_role.rc != 0
+      changed_when: "'CREATE ROLE' in monitor_role.stdout"
+      no_log: true

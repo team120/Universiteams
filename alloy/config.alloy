@@ -1,0 +1,272 @@
+// Grafana Alloy ships the API host's logs and metrics to Grafana Cloud, or to the local
+// stand-ins of `make obs` (docker-compose.obs.yml). Every endpoint and credential comes
+// from the environment (alloy.env), so production and the local stack share this file.
+// README "Observability" covers what's collected and why.
+
+// -----------------------------------------------------------------------------------------
+// Logs
+// -----------------------------------------------------------------------------------------
+
+// Every container's output. The compose service becomes the `service` label.
+discovery.docker "containers" {
+	host = "unix:///var/run/docker.sock"
+}
+
+discovery.relabel "containers" {
+	targets = discovery.docker.containers.targets
+
+	rule {
+		source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+		target_label  = "service"
+	}
+}
+
+loki.source.docker "containers" {
+	host          = "unix:///var/run/docker.sock"
+	targets       = discovery.docker.containers.targets
+	relabel_rules = discovery.relabel.containers.rules
+	forward_to    = [loki.process.containers.receiver]
+}
+
+// The API logs JSON (pino), with session cookies redacted and without the health checks.
+// Its level becomes a label. Lines that aren't JSON, like Postgres', pass unchanged.
+loki.process "containers" {
+	stage.json {
+		expressions = {
+			level = "level",
+		}
+	}
+
+	stage.labels {
+		values = {
+			level = "",
+		}
+	}
+
+	forward_to = [loki.write.default.receiver]
+}
+
+// The host's journal: the nightly backup, sshd, unattended upgrades and reboots. The
+// systemd unit becomes the `unit` label, and the priority the `level` label (err,
+// warning, info...). Containers log to Docker's files, not to the journal, so nothing is
+// shipped twice.
+loki.relabel "journal" {
+	forward_to = []
+
+	rule {
+		source_labels = ["__journal__systemd_unit"]
+		target_label  = "unit"
+	}
+
+	rule {
+		source_labels = ["__journal_priority_keyword"]
+		target_label  = "level"
+	}
+}
+
+loki.source.journal "host" {
+	max_age       = "12h"
+	relabel_rules = loki.relabel.journal.rules
+	labels        = {
+		service = "host",
+	}
+	forward_to = [loki.write.default.receiver]
+}
+
+loki.write "default" {
+	endpoint {
+		url = sys.env("LOKI_PUSH_URL")
+
+		basic_auth {
+			username = sys.env("LOKI_USERNAME")
+			password = sys.env("GRAFANA_CLOUD_TOKEN")
+		}
+	}
+
+	external_labels = {
+		env = sys.env("TELEMETRY_ENV"),
+	}
+}
+
+// -----------------------------------------------------------------------------------------
+// Metrics, every minute
+// -----------------------------------------------------------------------------------------
+
+// The host. docker-compose.prod.yml mounts the host's root read-only at /rootfs.
+prometheus.exporter.unix "host" {
+	procfs_path = "/rootfs/proc"
+	sysfs_path  = "/rootfs/sys"
+	rootfs_path = "/rootfs"
+
+	// Only the collectors the dashboards and alerts use. Not netdev: Alloy has its own
+	// network namespace, to reach the other services by name, so netdev would count only
+	// Alloy's traffic. cAdvisor reports the host's instead.
+	set_collectors = [
+		"cpu",
+		"diskstats",
+		"filesystem",
+		"loadavg",
+		"meminfo",
+		"pressure",
+		"stat",
+		"textfile",
+		"time",
+		"uname",
+		"vmstat",
+	]
+
+	// The nightly backup writes its result here (ansible/templates/universiteams-backup.sh.j2).
+	textfile {
+		directory = "/textfile"
+	}
+}
+
+// Each container's CPU, memory, network and restarts.
+prometheus.exporter.cadvisor "containers" {
+	docker_host                  = "unix:///var/run/docker.sock"
+	docker_only                  = true
+	store_container_labels       = false
+	allowlisted_container_labels = ["com.docker.compose.service"]
+	storage_duration             = "5m"
+}
+
+// Postgres, signed in as `monitor`. Its pg_monitor role reads statistics and nothing
+// else. alloy/monitor-role.sql creates it.
+prometheus.exporter.postgres "app" {
+	data_source_names = [string.format(
+		"postgresql://monitor:%s@postgres:5432/%s?sslmode=disable",
+		sys.env("POSTGRES_MONITOR_PASSWORD"),
+		sys.env("POSTGRES_DB"),
+	)]
+}
+
+prometheus.exporter.redis "app" {
+	redis_addr = "redis:6379"
+}
+
+prometheus.scrape "default" {
+	targets = array.concat(
+		prometheus.exporter.unix.host.targets,
+		prometheus.exporter.cadvisor.containers.targets,
+		prometheus.exporter.postgres.app.targets,
+		prometheus.exporter.redis.app.targets,
+		// Traefik serves its metrics on an entrypoint that isn't published.
+		[{
+			__address__ = "reverse-proxy:8082",
+			job         = "traefik",
+		}],
+	)
+	scrape_interval = "60s"
+	forward_to      = [prometheus.relabel.default.receiver]
+}
+
+// Keeps only the series the dashboards and alerts use, to stay well within the free
+// tier's 10k active series (README "Observability"). To chart something new, add its
+// metric here.
+prometheus.relabel "default" {
+	forward_to = [prometheus.remote_write.default.receiver]
+
+	rule {
+		action        = "keep"
+		source_labels = ["__name__"]
+		regex         = string.join([
+			// Every target
+			"up",
+			// Host
+			"node_cpu_seconds_total",
+			"node_load(1|5|15)",
+			"node_memory_(MemTotal|MemAvailable|SwapTotal|SwapFree)_bytes",
+			"node_filesystem_(size|avail)_bytes",
+			"node_filesystem_readonly",
+			"node_disk_(read|written)_bytes_total",
+			"node_disk_io_time_seconds_total",
+			"node_pressure_(cpu|memory|io)_waiting_seconds_total",
+			"node_vmstat_oom_kill",
+			"node_boot_time_seconds",
+			"node_time_seconds",
+			"node_uname_info",
+			"node_textfile_scrape_error",
+			"universiteams_backup_.+",
+			// Containers
+			"container_cpu_usage_seconds_total",
+			"container_memory_working_set_bytes",
+			"container_spec_memory_limit_bytes",
+			"container_oom_events_total",
+			"container_start_time_seconds",
+			"container_network_(receive|transmit)_bytes_total",
+			// Traefik
+			"traefik_(entrypoint|service)_requests_total",
+			"traefik_(entrypoint|service)_request_duration_seconds_(bucket|sum|count)",
+			"traefik_open_connections",
+			"traefik_tls_certs_not_after",
+			"traefik_config_last_reload_success",
+			// Postgres
+			"pg_up",
+			"pg_settings_max_connections",
+			"pg_stat_database_(numbackends|xact_commit|xact_rollback|blks_hit|blks_read|deadlocks|temp_bytes)",
+			"pg_database_size_bytes",
+			"pg_locks_count",
+			"pg_stat_activity_count",
+			"pg_stat_activity_max_tx_duration",
+			// Redis
+			"redis_up",
+			"redis_uptime_in_seconds",
+			"redis_connected_clients",
+			"redis_blocked_clients",
+			"redis_memory_used_bytes",
+			"redis_memory_max_bytes",
+			"redis_commands_processed_total",
+			"redis_keyspace_(hits|misses)_total",
+			"redis_db_keys",
+			"redis_evicted_keys_total",
+			"redis_rejected_connections_total",
+		], "|")
+	}
+
+	// cAdvisor's network series: each container's eth0, and the host's network card (en*)
+	// on the root cgroup, id="/". Not Docker's bridges, nor the tunnel devices the kernel
+	// adds to every network namespace, which carry nothing here.
+	rule {
+		source_labels = ["__name__", "interface"]
+		regex         = "container_network_.+;(eth|en).+"
+		target_label  = "__tmp_keep_interface"
+		replacement   = "true"
+	}
+
+	rule {
+		action        = "drop"
+		source_labels = ["__name__", "__tmp_keep_interface"]
+		regex         = "container_network_.+;"
+	}
+
+	rule {
+		action = "labeldrop"
+		regex  = "__tmp_keep_interface"
+	}
+
+	// cAdvisor names a container by its cgroup; the compose service is the stable name.
+	rule {
+		source_labels = ["container_label_com_docker_compose_service"]
+		target_label  = "service"
+	}
+
+	rule {
+		action = "labeldrop"
+		regex  = "container_label_.+"
+	}
+}
+
+prometheus.remote_write "default" {
+	endpoint {
+		url = sys.env("PROMETHEUS_REMOTE_WRITE_URL")
+
+		basic_auth {
+			username = sys.env("PROMETHEUS_USERNAME")
+			password = sys.env("GRAFANA_CLOUD_TOKEN")
+		}
+	}
+
+	external_labels = {
+		env = sys.env("TELEMETRY_ENV"),
+	}
+}

@@ -192,6 +192,36 @@ The `release tags` ruleset lets only admins and the App create, move or delete `
 
 A release tag such as `v1.10.0` builds the image and deploys it with Ansible. Only the CD workflow deploys; to roll back, run it by hand with an older version (see [`ansible/README.md`](ansible/README.md)).
 
+### Observability
+
+Grafana Alloy runs next to the API on the production host and ships its logs and metrics to a Grafana Cloud free stack, every minute. [ADR-0001](docs/adr/0001-observability.md) explains the choice and the free-tier budget.
+
+| Source | Logs | Metrics |
+| :----- | :--- | :------ |
+| Containers | Each service's output, labeled `service`; the API's JSON lines also get `level` | CPU, memory, network, restarts and OOM kills, by `service` (cAdvisor) |
+| Host | The journal, labeled `unit` and `level`: the backups, SSH, unattended upgrades | CPU, memory, load, disks, filesystems, pressure (node exporter) and network (cAdvisor) |
+| Traefik | | Requests and their duration, by entrypoint and service; open connections; certificate expiry |
+| Postgres | | Up, connections, transactions, cache hits, locks, database size, signed in as `monitor`, which can only read statistics |
+| Redis | | Up, clients, memory, commands, hits and misses, keys, evictions |
+| Backups | | `universiteams_backup_last_success_timestamp_seconds` and the dump's size |
+
+Every series and log line has an `env` label: `prod` in production. Session cookies are redacted from the API's logs, and the health checks aren't logged.
+
+- **Setup:** [`terraform/grafana/README.md`](terraform/grafana/README.md) creates Alloy's token and lists the **production** variables and secrets CD needs (see also [`ansible/README.md`](ansible/README.md#deploy)).
+- **Configuration:** [`alloy/config.alloy`](alloy/config.alloy). It sends only the metrics on its keep-list, to stay well within the free tier's 10k series: to chart a new one, add it there. A change reaches production with the next release.
+- **Dashboards, alerts** (Telegram, and email for critical ones) **and synthetic checks** come next, as code in `terraform/grafana/` ([#319](https://github.com/team120/Universiteams/issues/319)).
+
+#### Trying it locally
+
+`make obs` runs the local production stack (`make prod`) with Alloy, shipping to a local Prometheus, Loki and Grafana instead of Grafana Cloud (`docker-compose.obs.yml`). It copies [`alloy.env.example`](alloy.env.example) to `alloy.env` if there's none, and creates the `monitor` role.
+
+```bash
+$ make obs        # Grafana: http://localhost:3001, Prometheus: http://localhost:9090, Alloy: http://localhost:12345
+$ make down-pd    # keeps .prod-data
+```
+
+The local Grafana's data sources have the Grafana Cloud stack's UIDs (`grafanacloud-prom`, `grafanacloud-logs`), so a dashboard built there works in the stack. Prometheus's **Status** → **TSDB status** counts the series. On Docker Desktop, the host metrics are its Linux VM's, and there's no journal.
+
 ### Setup and Running the app
 
 `make prod` builds the image for this machine and runs the production stack locally, with its data in `.prod-data/` (the server keeps it on the data volume). It needs a `docker.prod.env`, made with `./create-env-file.sh ENV=prod ...`.
