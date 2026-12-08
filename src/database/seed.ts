@@ -6,6 +6,7 @@ import {
   RequestState,
 } from '../enrollment/enrollment.entity';
 import { Facility } from '../facility/facility.entity';
+import { Favorite } from '../favorite/favorite.entity';
 import { Institution } from '../institution/institution.entity';
 import { Interest } from '../interest/interest.entity';
 import { Post } from '../post/post.entity';
@@ -18,6 +19,7 @@ import {
 import { User, UserSystemRole } from '../user/user.entity';
 import { DataSource, Repository } from 'typeorm';
 import { requireEnv } from '../utils/env.validation';
+import { extraProjects, memberPool } from './seed-projects';
 
 class NumUnitaryIncrease {
   constructor(private num: number) {}
@@ -38,6 +40,7 @@ export class Seed {
   private readonly usersRepo: Repository<User>;
   private readonly userAffiliationRepo: Repository<UserAffiliation>;
   private readonly facilityRepo: Repository<Facility>;
+  private readonly favoriteRepo: Repository<Favorite>;
 
   constructor(private dataSource: DataSource) {
     this.commentRepo = this.dataSource.getRepository(Comment);
@@ -51,9 +54,15 @@ export class Seed {
     this.usersRepo = this.dataSource.getRepository(User);
     this.userAffiliationRepo = this.dataSource.getRepository(UserAffiliation);
     this.facilityRepo = this.dataSource.getRepository(Facility);
+    this.favoriteRepo = this.dataSource.getRepository(Favorite);
   }
 
-  async seedDbData() {
+  // `extraProjects` adds the generated projects of seed-projects.ts, to try
+  // search, filters and pagination. Without it, only the original projects are
+  // seeded, which the e2e tests count on.
+  async seedDbData({
+    extraProjects = false,
+  }: { extraProjects?: boolean } = {}) {
     await this.dataSource.synchronize();
 
     const institutions = this.institutionsFactory();
@@ -78,6 +87,17 @@ export class Seed {
     );
     await this.projectRepo.save(Object.values(projects));
 
+    if (extraProjects) {
+      const extra = this.extraProjectsFactory(
+        Object.values(projects),
+        researchDepartments,
+        users,
+        interests,
+      );
+      await this.projectRepo.save(extra.projects);
+      await this.favoriteRepo.save(extra.favorites);
+    }
+
     const posts = this.postsFactory(projects, users);
     await this.postRepo.save(posts);
 
@@ -96,22 +116,27 @@ export class Seed {
     `);
   }
 
+  // Counters the app keeps up to date: accepted members, pending requests
+  // (invitations are not requests) and favorites
   private async computeProjectsUserCount() {
     await this.projectRepo.query(`
-      DROP TABLE IF EXISTS project_user_counts;
-      CREATE TEMPORARY TABLE project_user_counts AS
-      SELECT proj.id as id, count(*) as "computedUserCount"
-      FROM project proj
-      INNER JOIN enrollment enr
-        ON "proj"."id" = enr."projectId"
-      INNER JOIN "user" usr
-        ON "enr"."userId" = usr.id
-      GROUP BY proj.id;
-      
-      UPDATE project 
-      SET "userCount" = "computedUserCount"
-      FROM project_user_counts
-      WHERE project.id = project_user_counts.id;
+      UPDATE project
+      SET "userCount" = (
+            SELECT count(*) FROM enrollment enr
+            WHERE enr."projectId" = project.id
+              AND enr."requestState" = 'Accepted'
+          ),
+          "requestEnrollmentCount" = (
+            SELECT count(*) FROM enrollment enr
+            WHERE enr."projectId" = project.id
+              AND enr."requestState" = 'Pending'
+              AND enr."senderId" IS NULL
+          ),
+          "favoriteCount" = (
+            SELECT count(*) FROM favorite fav
+            WHERE fav."projectId" = project.id
+              AND fav."logicalDeleteDate" IS NULL
+          );
     `);
   }
 
@@ -878,6 +903,104 @@ export class Seed {
         `,
       }),
     };
+  }
+
+  // Projects defined as data in seed-projects.ts. Ids continue after the
+  // hand-written projects, so the existing ones keep theirs.
+  private extraProjectsFactory(
+    existingProjects: Project[],
+    researchDepartments: ReturnType<typeof this.researchDepartmentsFactory>,
+    users: Awaited<ReturnType<typeof this.usersFactory>>,
+    interests: ReturnType<typeof this.interestsFactory>,
+  ) {
+    const projectIdGen = new NumUnitaryIncrease(
+      Math.max(...existingProjects.map((project) => project.id)) + 1,
+    );
+    const enrollmentIdGen = new NumUnitaryIncrease(
+      Math.max(
+        ...existingProjects.flatMap((project) =>
+          project.enrollments.map((enrollment) => enrollment.id),
+        ),
+      ) + 1,
+    );
+    const favorites: Favorite[] = [];
+
+    const projects = extraProjects.map((data) => {
+      const projectId = projectIdGen.next();
+      const others = memberPool.filter((key) => key !== data.leader);
+      const members = Array.from(
+        { length: data.size - 1 },
+        (_, i) => others[(data.offset + i) % others.length],
+      );
+      const enrollments = [
+        this.enrollmentsRepo.create({
+          id: enrollmentIdGen.next(),
+          user: users[data.leader],
+          requestState: RequestState.Accepted,
+          role: ProjectRole.Leader,
+        }),
+        ...members.map((member, i) =>
+          this.enrollmentsRepo.create({
+            id: enrollmentIdGen.next(),
+            user: users[member],
+            requestState: RequestState.Accepted,
+            role: i === 0 && data.size >= 4 ? ProjectRole.Admin : undefined,
+          }),
+        ),
+        ...(data.requests ?? []).map((user) =>
+          this.enrollmentsRepo.create({
+            id: enrollmentIdGen.next(),
+            user: users[user],
+            requestState: RequestState.Pending,
+            requesterMessage:
+              'Hola, me interesa sumarme al proyecto. Tengo disponibilidad algunas horas por semana.',
+          }),
+        ),
+        ...(data.invitations ?? []).map((user) =>
+          this.enrollmentsRepo.create({
+            id: enrollmentIdGen.next(),
+            user: users[user],
+            requestState: RequestState.Pending,
+            senderId: users[data.leader].id,
+            adminMessage:
+              'Tu perfil encaja con lo que buscamos. ¿Te gustaría unirte al equipo?',
+          }),
+        ),
+      ];
+
+      const enrolledUserIds = enrollments.map(
+        (enrollment) => enrollment.user.id,
+      );
+      if (new Set(enrolledUserIds).size !== enrolledUserIds.length) {
+        throw new Error(`Seed project "${data.name}" repeats a user`);
+      }
+
+      for (const user of data.favoritedBy ?? []) {
+        favorites.push(
+          this.favoriteRepo.create({
+            projectId,
+            userId: users[user].id,
+            creationDate: data.creationDate,
+          }),
+        );
+      }
+
+      return this.projectRepo.create({
+        id: projectId,
+        name: data.name,
+        type: data.type,
+        creationDate: data.creationDate,
+        endDate: data.endDate,
+        researchDepartments: data.departments.map(
+          (key) => researchDepartments[key],
+        ),
+        interests: data.interests.map((key) => interests[key]),
+        enrollments,
+        description: data.description,
+      });
+    });
+
+    return { projects, favorites };
   }
 
   private async usersFactory(

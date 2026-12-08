@@ -53,16 +53,17 @@ describe('seed removeSeedDbData e2e', () => {
     beforeEach(async () => {
       const seed = new Seed(conn);
       await seed.removeSeedDbData();
-      await seed.seedDbData();
+      await seed.seedDbData({ extraProjects: true });
     });
 
     const userByEmail = (email: string) =>
       conn.getRepository(User).findOneByOrFail({ email });
 
     it('should keep the original projects with their ids', async () => {
-      const projects = await conn
-        .getRepository(Project)
-        .find({ where: [{ id: 1 }, { id: 2 }, { id: 3 }], order: { id: 'ASC' } });
+      const projects = await conn.getRepository(Project).find({
+        where: [{ id: 1 }, { id: 2 }, { id: 3 }],
+        order: { id: 'ASC' },
+      });
 
       expect(projects.map((p) => p.name)).toEqual(originalProjectNames);
     });
@@ -114,7 +115,9 @@ describe('seed removeSeedDbData e2e', () => {
         .getMany();
       const descriptions = projects.map((p) => p.description ?? '');
 
-      expect(descriptions.some((d) => d.includes('<ul>') && d.includes('<a '))).toBe(true);
+      expect(
+        descriptions.some((d) => d.includes('<ul>') && d.includes('<a ')),
+      ).toBe(true);
       expect(
         descriptions.some((d) => d.replace(/<[^>]*>/g, '').trim().length > 160),
       ).toBe(true);
@@ -138,7 +141,9 @@ describe('seed removeSeedDbData e2e', () => {
         expect(pending.some((e) => e.senderId == null)).toBe(true);
         expect(pending.some((e) => e.senderId != null)).toBe(true);
         expect(
-          await conn.getRepository(Favorite).count({ where: { userId: user.id } }),
+          await conn
+            .getRepository(Favorite)
+            .count({ where: { userId: user.id } }),
         ).toBeGreaterThanOrEqual(2);
       }
     });
@@ -186,7 +191,7 @@ describe('seed removeSeedDbData e2e', () => {
 
       const seed = new Seed(conn);
       await seed.removeSeedDbData();
-      await seed.seedDbData();
+      await seed.seedDbData({ extraProjects: true });
 
       expect(await snapshot()).toEqual(first);
     });
