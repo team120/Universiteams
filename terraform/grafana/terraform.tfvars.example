@@ -3,5 +3,5 @@
 # The token of the Terraform access policy (README, step 2). It starts with glc_.
 cloud_access_policy_token = "glc_..."
 
-# The <slug> of https://<slug>.grafana.net.
-stack_slug = "universiteams"
+# Production's stack: the <slug> of https://<slug>.grafana.net, which Grafana generated.
+stack_slug = "friendlysalsa2394"

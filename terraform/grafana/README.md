@@ -15,7 +15,7 @@ It's a root module of its own, apart from [`../`](../README.md) (OCI), with its 
 Sign up at [grafana.com](https://grafana.com) on the free plan and create the stack:
 
 - **Region: Brazil.** It can't be changed later; moving means a new stack. ADR-0001 explains why.
-- **Slug:** the `<slug>` of `https://<slug>.grafana.net`, such as `universiteams`. Terraform finds the stack by it.
+- **Slug:** Grafana generates it at sign-up. It's the `<slug>` of the stack's URL, `https://<slug>.grafana.net`, and Terraform finds the stack by it (`stack_slug`). Production's is `friendlysalsa2394`.
 
 ## 2. Token for Terraform (once)
 
@@ -28,7 +28,7 @@ An access policy is a set of permissions (scopes) on a realm; its tokens carry t
    - in the stack (`https://<slug>.grafana.net`): **Administration** → **Cloud access policies**.
 2. **Create access policy**, with:
    - **Display name:** `Terraform`.
-   - **Realm:** the organization. It holds only this stack, so that's no wider than the stack itself.
+   - **Realm:** the stack. Created from inside the stack, the policy gets the stack's realm without asking; the Cloud Portal's dialog asks, so pick the stack there. That's all Terraform needs here.
    - **Scopes:** **Access Policies**: Read, Write and Delete (`accesspolicies:read`, `accesspolicies:write`, `accesspolicies:delete`), and **Stacks**: Read (`stacks:read`). If one isn't listed, **Add scope** finds it.
 3. On the new policy, **Add token**:
    - **Display name:** who and where it's for, such as `terraform-<your name>`.
