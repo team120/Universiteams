@@ -10,10 +10,17 @@ export const redactedLogPaths = [
   'res.headers["set-cookie"]',
 ];
 
+const healthRoutes = ['/livez', '/readyz'];
+
 export function pinoHttpOptions(nodeEnv = process.env.NODE_ENV): Options {
   return {
     level: nodeEnv === 'prod' ? 'info' : 'debug',
     redact: redactedLogPaths,
+    // The Docker healthcheck and monitoring poll these around the clock. A failed check
+    // is still logged, by Terminus, so only the routine "request completed" lines go.
+    autoLogging: {
+      ignore: (req) => healthRoutes.includes(req.url?.split('?')[0]),
+    },
     formatters: {
       level: (level: string) => new Object({ level: level }),
     },

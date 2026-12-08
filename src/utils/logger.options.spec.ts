@@ -19,6 +19,19 @@ class SessionController {
   }
 }
 
+@Controller()
+class HealthProbeController {
+  @Get('livez')
+  live() {
+    return { status: 'ok' };
+  }
+
+  @Get('readyz')
+  ready() {
+    return { status: 'ok' };
+  }
+}
+
 describe('pinoHttpOptions', () => {
   let app: INestApplication;
   let lines: Record<string, any>[];
@@ -44,7 +57,7 @@ describe('pinoHttpOptions', () => {
           pinoHttp: [pinoHttpOptions('prod'), destination],
         }),
       ],
-      controllers: [SessionController],
+      controllers: [SessionController, HealthProbeController],
     }).compile();
 
     app = moduleRef.createNestApplication({ logger: false });
@@ -94,5 +107,17 @@ describe('pinoHttpOptions', () => {
       authorization: '[Redacted]',
     });
     expect(completedLine.res.headers['set-cookie']).toBe('[Redacted]');
+  });
+
+  it('leaves health probes out of the request lines', async () => {
+    await request(app.getHttpServer()).get('/livez').expect(200);
+    await request(app.getHttpServer()).get('/readyz').expect(200);
+    await request(app.getHttpServer()).get('/readyz?probe=1').expect(200);
+    await request(app.getHttpServer()).get('/session').expect(200);
+
+    const completedUrls = lines
+      .filter((line) => line.msg === 'request completed')
+      .map((line) => line.req.url);
+    expect(completedUrls).toEqual(['/session']);
   });
 });

@@ -17,6 +17,7 @@ import { EmailModule } from './email/email.module';
 import { BullModule } from '@nestjs/bull';
 import { FacilityModule } from './facility/facility.module';
 import { ResearchDepartmentModule } from './research-department/department.module';
+import { HealthModule } from './health/health.module';
 import { validateEnv } from './utils/env.validation';
 import { pinoHttpOptions } from './utils/logger.options';
 
@@ -49,6 +50,7 @@ import { pinoHttpOptions } from './utils/logger.options';
     EmailModule,
     FacilityModule,
     ResearchDepartmentModule,
+    HealthModule,
   ],
   controllers: [AppController],
 })
