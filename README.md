@@ -100,7 +100,9 @@ $ make down-dv
 
 ### Seed data
 
-A fresh dev database is seeded at startup with 19 users, 18 projects and about 50 more generated projects (`src/database/seed-projects.ts`), so search, filters and pagination have data to show. They carry enrollments, pending requests, invitations and favorites for `user1` and `user2`. The e2e tests (`NODE_ENV=test`) seed only the original 18 projects, because they count on them. To get the extra projects in an existing dev database, run `make clean-dv` and `make dev`.
+A fresh database is seeded by the `SeedDb` migration with 20 users plus the super admin, 14 projects and 51 generated ones (65 in total, ids 15 to 65; `src/database/seed-projects.ts`), so search, filters and pagination have data to show. They carry enrollments, pending requests, invitations and favorites for `user1` and `user2`. The generated projects load in every environment except tests: the e2e tests (`NODE_ENV=test`) seed only the original 14 projects, because they count on them.
+
+The seed runs once, as a migration. A database that already recorded `SeedDb` (a current dev, staging or production database) doesn't get the generated projects. In dev, run `make clean-dv` and `make dev` to re-seed; for another environment, the database has to be created again.
 
 ### Upgrading from Postgres 12
 

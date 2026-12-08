@@ -2,6 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Seed } from '../../src/database/seed';
 import { Institution } from '../../src/institution/institution.entity';
+import { projectSummary } from '../../src/project/project.summary';
 import { Project } from '../../src/project/project.entity';
 import { commonImportsArray } from '../utils/common-imports.e2e';
 import { DataSource } from 'typeorm';
@@ -30,6 +31,7 @@ describe('seed removeSeedDbData e2e', () => {
   afterEach(async () => {
     const seed = new Seed(conn);
 
+    await seed.removeSeedDbData();
     await seed.seedDbData();
     await app.close();
   });
@@ -118,9 +120,9 @@ describe('seed removeSeedDbData e2e', () => {
       expect(
         descriptions.some((d) => d.includes('<ul>') && d.includes('<a ')),
       ).toBe(true);
-      expect(
-        descriptions.some((d) => d.replace(/<[^>]*>/g, '').trim().length > 160),
-      ).toBe(true);
+      expect(descriptions.some((d) => projectSummary(d)?.endsWith('…'))).toBe(
+        true,
+      );
     });
 
     it('should give user1 and user2 projects, requests, invitations and favorites', async () => {
