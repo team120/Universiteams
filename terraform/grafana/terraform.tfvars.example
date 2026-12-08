@@ -1,6 +1,6 @@
 # Copy to terraform.tfvars (gitignored) and fill in.
 
-# Grafana Cloud → Administration → Users and access → Cloud access policies (see README).
+# The token of the Terraform access policy (README, step 2). It starts with glc_.
 cloud_access_policy_token = "glc_..."
 
 # The <slug> of https://<slug>.grafana.net.
