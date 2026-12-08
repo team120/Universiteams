@@ -19,7 +19,7 @@ import {
 import { User, UserSystemRole } from '../user/user.entity';
 import { DataSource, Repository } from 'typeorm';
 import { requireEnv } from '../utils/env.validation';
-import { extraProjects, memberPool } from './seed-projects';
+import { extraProjects, memberPool, SeedExtraProject } from './seed-projects';
 
 class NumUnitaryIncrease {
   constructor(private num: number) {}
@@ -912,6 +912,7 @@ export class Seed {
     researchDepartments: ReturnType<typeof this.researchDepartmentsFactory>,
     users: Awaited<ReturnType<typeof this.usersFactory>>,
     interests: ReturnType<typeof this.interestsFactory>,
+    projectsData: SeedExtraProject[] = extraProjects,
   ) {
     const projectIdGen = new NumUnitaryIncrease(
       Math.max(...existingProjects.map((project) => project.id)) + 1,
@@ -925,7 +926,7 @@ export class Seed {
     );
     const favorites: Favorite[] = [];
 
-    const projects = extraProjects.map((data) => {
+    const projects = projectsData.map((data) => {
       const projectId = projectIdGen.next();
       const others = memberPool.filter((key) => key !== data.leader);
       const members = Array.from(
