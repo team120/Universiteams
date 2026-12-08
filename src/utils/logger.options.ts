@@ -13,6 +13,7 @@ export const redactedLogPaths = [
 export function pinoHttpOptions(nodeEnv = process.env.NODE_ENV): Options {
   return {
     level: nodeEnv === 'prod' ? 'info' : 'debug',
+    redact: redactedLogPaths,
     formatters: {
       level: (level: string) => new Object({ level: level }),
     },
