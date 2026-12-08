@@ -31,6 +31,7 @@
     "@nestjs/platform-express": "^10.0.0",
     "@nestjs/schedule": "^3.0.1",
     "@nestjs/swagger": "^7.0.4",
+    "@nestjs/terminus": "^10.3.0",
     "@nestjs/typeorm": "^10.0.0",
     "@sendgrid/mail": "^8.1.0",
     "@sendinblue/client": "^3.1.0",

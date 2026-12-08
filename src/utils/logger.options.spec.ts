@@ -19,6 +19,14 @@ class SessionController {
   }
 }
 
+@Controller('health')
+class HealthProbeController {
+  @Get()
+  check() {
+    return { status: 'ok' };
+  }
+}
+
 describe('pinoHttpOptions', () => {
   let app: INestApplication;
   let lines: Record<string, any>[];
@@ -44,7 +52,7 @@ describe('pinoHttpOptions', () => {
           pinoHttp: [pinoHttpOptions('prod'), destination],
         }),
       ],
-      controllers: [SessionController],
+      controllers: [SessionController, HealthProbeController],
     }).compile();
 
     app = moduleRef.createNestApplication({ logger: false });
@@ -94,5 +102,16 @@ describe('pinoHttpOptions', () => {
       authorization: '[Redacted]',
     });
     expect(completedLine.res.headers['set-cookie']).toBe('[Redacted]');
+  });
+
+  it('leaves health probes out of the request lines', async () => {
+    await request(app.getHttpServer()).get('/health').expect(200);
+    await request(app.getHttpServer()).get('/health?probe=1').expect(200);
+    await request(app.getHttpServer()).get('/session').expect(200);
+
+    const completedUrls = lines
+      .filter((line) => line.msg === 'request completed')
+      .map((line) => line.req.url);
+    expect(completedUrls).toEqual(['/session']);
   });
 });
