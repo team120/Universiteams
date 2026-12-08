@@ -18,6 +18,7 @@ import { BullModule } from '@nestjs/bull';
 import { FacilityModule } from './facility/facility.module';
 import { ResearchDepartmentModule } from './research-department/department.module';
 import { validateEnv } from './utils/env.validation';
+import { pinoHttpOptions } from './utils/logger.options';
 
 @Module({
   imports: [
@@ -34,25 +35,7 @@ import { validateEnv } from './utils/env.validation';
       }),
     }),
     ScheduleModule.forRoot(),
-    LoggerModule.forRoot({
-      pinoHttp: {
-        level: process.env.NODE_ENV === 'prod' ? 'info' : 'debug',
-        formatters: {
-          level: (level: string) => new Object({ level: level }),
-        },
-        transport:
-          process.env.NODE_ENV !== 'prod'
-            ? {
-                target: 'pino-pretty',
-                options: {
-                  colorize: true,
-                  levelFirst: true,
-                  translateTime: 'mm/dd/yyyy h:MM:ss TT Z',
-                },
-              }
-            : undefined,
-      },
-    }),
+    LoggerModule.forRoot({ pinoHttp: pinoHttpOptions() }),
     SerializationModule,
     ExceptionsModule,
     InstitutionModule,

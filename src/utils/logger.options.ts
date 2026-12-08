@@ -1,0 +1,31 @@
+import type { Options } from 'pino-http';
+
+// pino-http logs the request's and the response's headers on every request line, and
+// every line logged while handling a request includes the request too. Those headers
+// carry the session: the accessToken and refreshToken cookies, and the Set-Cookie
+// headers that issue them. Their values are replaced with [Redacted].
+export const redactedLogPaths = [
+  'req.headers.cookie',
+  'req.headers.authorization',
+  'res.headers["set-cookie"]',
+];
+
+export function pinoHttpOptions(nodeEnv = process.env.NODE_ENV): Options {
+  return {
+    level: nodeEnv === 'prod' ? 'info' : 'debug',
+    formatters: {
+      level: (level: string) => new Object({ level: level }),
+    },
+    transport:
+      nodeEnv !== 'prod'
+        ? {
+            target: 'pino-pretty',
+            options: {
+              colorize: true,
+              levelFirst: true,
+              translateTime: 'mm/dd/yyyy h:MM:ss TT Z',
+            },
+          }
+        : undefined,
+  };
+}
