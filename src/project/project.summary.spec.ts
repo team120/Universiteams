@@ -11,6 +11,12 @@ describe('projectSummary', () => {
       ['<p>Usa <strong>Arduino</strong>, y más</p>', 'Usa Arduino, y más'],
       ['<p>Mi<em>cro</em>bit</p>', 'Microbit'],
       ['<p><a href="https://example.com">Web</a></p>', 'Web'],
+      [
+        '<p>Usa <a href="https://example.com" title="A > B">Arduino</a>.</p>',
+        'Usa Arduino.',
+      ],
+      ["<p data-x='1 > 0'>Uno</p><div title=\"a>b\">Dos</div>", 'Uno Dos'],
+      ['<style media="a > b">p {}</style>Texto', 'Texto'],
       ['\n  <p>Uno\n\t dos</p>\n  ', 'Uno dos'],
       ['Datos &amp; redes', 'Datos & redes'],
       ['Uno&nbsp;dos', 'Uno dos'],
