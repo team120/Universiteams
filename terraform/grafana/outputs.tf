@@ -19,10 +19,11 @@ output "stack_url" {
   value       = data.grafana_cloud_stack.this.url
 }
 
+# Built from the uid: the provider leaves the resource's metadata.url empty.
 output "dashboards" {
   description = "Each dashboard's URL, by file name in dashboards/."
   value = {
     for name, dashboard in grafana_apps_dashboard_dashboard_v1beta1.this :
-    name => dashboard.metadata.url
+    name => "${data.grafana_cloud_stack.this.url}/d/${dashboard.metadata.uid}"
   }
 }
