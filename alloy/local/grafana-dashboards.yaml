@@ -1,0 +1,12 @@
+# The local Grafana's dashboards (docker-compose.obs.yml): the files in
+# terraform/grafana/dashboards, which Terraform applies to Grafana Cloud. Grafana reloads
+# them when they change. To edit one, see terraform/grafana/dashboards/README.md.
+apiVersion: 1
+providers:
+  - name: universiteams
+    folder: Universiteams
+    type: file
+    allowUiUpdates: true
+    updateIntervalSeconds: 10
+    options:
+      path: /var/lib/grafana/dashboards

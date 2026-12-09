@@ -64,6 +64,17 @@ obs: build-prod
 		cat alloy/monitor-role.sql; } \
 		| $(OBS_COMPOSE) exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 --quiet -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
 
+.PHONY: dashboards
+## dashboards: Download the vendored Grafana dashboards at their pinned commits and adapt them (terraform/grafana/dashboards/README.md)
+dashboards:
+	$(PYTHON) -B terraform/grafana/dashboards.py vendor
+
+.PHONY: dashboards-check
+## dashboards-check: Test dashboards.py, then check the Grafana dashboards and that Alloy keeps every metric they query (as CI does)
+dashboards-check:
+	$(PYTHON) -B -m unittest discover -s terraform/grafana/tests
+	$(PYTHON) -B terraform/grafana/dashboards.py check
+
 ## down-dv: Tear down dev environment without deleting data volumes
 down-dv:
 	- docker compose -p dev -f docker-compose.dev.yml down

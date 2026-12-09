@@ -1,0 +1,405 @@
+#!/usr/bin/env python3
+"""Vendors and checks the Grafana dashboards in dashboards/, which Terraform applies.
+
+    python3 terraform/grafana/dashboards.py vendor   # rewrite the vendored dashboards
+    python3 terraform/grafana/dashboards.py check    # what CI runs
+
+`vendor` downloads each upstream dashboard in UPSTREAMS at its pinned commit and adapts it
+to this stack. To change a vendored dashboard, change its entry here and run `vendor`:
+edits made by hand to its JSON are lost on the next run.
+
+`check` fails when a dashboard in dashboards/:
+- lacks the universiteams- uid prefix or tag, or the datasource and env variables;
+- has a Prometheus selector that doesn't start with env="$env", or a Loki query without it;
+- queries a metric that alloy/config.alloy doesn't keep, which never reaches Grafana Cloud.
+
+Standard library only, so CI runs it with the runner's Python. Its unit tests are in
+tests/test_dashboards.py; `make dashboards-check` runs them and `check`.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sys
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+DASHBOARDS = HERE / "dashboards"
+LICENSES = DASHBOARDS / "licenses"
+ALLOY_CONFIG = HERE.parent.parent / "alloy" / "config.alloy"
+
+# Panels reach their data sources through the dashboard's variables, which default to a
+# Grafana Cloud stack's own UIDs; the local Grafana uses the same ones
+# (alloy/local/grafana-datasources.yaml).
+PROMETHEUS = {"type": "prometheus", "uid": "${datasource}"}
+LOKI_UID = "${logs}"
+
+
+@dataclass(frozen=True)
+class Upstream:
+    file: str
+    title: str
+    repo: str
+    commit: str
+    path: str
+    license: str
+    # (repo, commit, file) of each license or notice its copies must carry.
+    notices: tuple[tuple[str, str, str], ...]
+    # Text replacements in every query, variable query and panel title, in order.
+    replace: tuple[tuple[str, str], ...] = ()
+    drop_variables: tuple[str, ...] = ()
+    # Panel titles, rows included: a row's panels are listed too.
+    drop_panels: tuple[str, ...] = ()
+    # Metrics whose queries are removed from their panels.
+    drop_metrics: tuple[str, ...] = ()
+
+
+UPSTREAMS = (
+    Upstream(
+        file="host.json",
+        title="Host",
+        repo="monitoring-mixins/website",
+        commit="8607c0eb5d9de22d796dd092ee4c9348eec3d6bb",
+        path="assets/node-exporter/dashboards/nodes.json",
+        license="Apache-2.0",
+        # Rendered from the node exporter's mixin, which is the node exporter's work.
+        notices=(
+            ("monitoring-mixins/website", "8607c0eb5d9de22d796dd092ee4c9348eec3d6bb", "LICENSE"),
+            ("prometheus/node_exporter", "512951b94650bfdbb5a48772b80735176a1dd43e", "LICENSE"),
+            ("prometheus/node_exporter", "512951b94650bfdbb5a48772b80735176a1dd43e", "NOTICE"),
+        ),
+        replace=(
+            ('job="node"', 'job="integrations/unix"'),
+            # One host, outside Kubernetes.
+            (', cluster=~"$cluster"', ""),
+        ),
+        drop_variables=("cluster",),
+        # The node exporter runs in Alloy's container and sees only that network
+        # namespace. The overview charts the host's network card from cAdvisor instead.
+        drop_panels=("Network", "Network Received", "Network Transmitted"),
+    ),
+    Upstream(
+        file="containers.json",
+        title="Containers",
+        repo="grafana/jsonnet-libs",
+        commit="620b8b415f64286bf6ff8fe28590c81549155044",
+        path="docker-mixin/dashboards_out/docker.json",
+        license="Apache-2.0",
+        notices=(("grafana/jsonnet-libs", "620b8b415f64286bf6ff8fe28590c81549155044", "LICENSE"),),
+        # cAdvisor reports no filesystem usage per container on overlayfs.
+        drop_panels=("Disk usage",),
+    ),
+    Upstream(
+        file="postgres.json",
+        title="Postgres",
+        repo="prometheus-community/postgres_exporter",
+        commit="90a293ce964965ad2f9bcde28cf257eed1070019",
+        path="postgres_mixin/dashboards/postgres-overview.json",
+        license="Apache-2.0",
+        notices=(
+            ("prometheus-community/postgres_exporter", "90a293ce964965ad2f9bcde28cf257eed1070019", "LICENSE"),
+            ("prometheus-community/postgres_exporter", "90a293ce964965ad2f9bcde28cf257eed1070019", "NOTICE"),
+        ),
+        # Postgres 17 moved these out of pg_stat_bgwriter, so the exporter has none.
+        drop_metrics=(
+            "pg_stat_bgwriter_buffers_backend_fsync_total",
+            "pg_stat_bgwriter_buffers_backend_total",
+            "pg_stat_bgwriter_buffers_checkpoint_total",
+        ),
+    ),
+    Upstream(
+        file="redis.json",
+        title="Redis",
+        repo="oliver006/redis_exporter",
+        commit="7d4e6febb63aa7b87b25c41b193190c56775e3e9",
+        path="contrib/grafana_prometheus_redis_dashboard.json",
+        license="MIT",
+        notices=(("oliver006/redis_exporter", "7d4e6febb63aa7b87b25c41b193190c56775e3e9", "LICENSE"),),
+        # Kubernetes namespaces don't exist here.
+        replace=(('namespace=~"$namespace", ', ""), ('{namespace=~"$namespace"}', "{}")),
+        drop_variables=("namespace",),
+        # Used over maxmemory, which isn't set: a division by zero.
+        drop_panels=("Memory Usage",),
+    ),
+    Upstream(
+        file="traefik.json",
+        title="Traefik",
+        repo="traefik/traefik",
+        commit="c0b704e1b00ccf8def472c89211e7f26ac7a1fa4",
+        path="contrib/grafana/traefik.json",
+        license="MIT",
+        notices=(("traefik/traefik", "c0b704e1b00ccf8def472c89211e7f26ac7a1fa4", "LICENSE.md"),),
+        # Its own $interval variable gives way to $__rate_interval (see adapt_query).
+        replace=(
+            (" over $interval", ""),
+            ("count(traefik_config_reloads_total)", "count(traefik_config_reloads_total{})"),
+        ),
+        drop_variables=("interval",),
+    ),
+)
+
+# A metric name and the opening brace of its label matchers.
+SELECTOR = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)\s*\{")
+ENV_MATCHER = 'env="$env"'
+
+
+def main() -> int:
+    command = sys.argv[1] if len(sys.argv) == 2 else ""
+    if command == "vendor":
+        for upstream in UPSTREAMS:
+            vendor(upstream)
+        return check()
+    if command == "check":
+        return check()
+    print(__doc__.strip().splitlines()[2], file=sys.stderr)
+    return 2
+
+
+# --- vendor ---------------------------------------------------------------------------
+
+
+def download(repo: str, commit: str, path: str) -> bytes:
+    url = f"https://raw.githubusercontent.com/{repo}/{commit}/{path}"
+    with urllib.request.urlopen(url, timeout=30) as response:
+        return response.read()
+
+
+def vendor(upstream: Upstream) -> None:
+    dashboard = json.loads(download(upstream.repo, upstream.commit, upstream.path))
+    for repo, commit, path in upstream.notices:
+        # licenses/<owner>/<repo>/<file>: the copies of their files carry them.
+        target = LICENSES / repo / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(download(repo, commit, path))
+
+    for key in ("__inputs", "__requires", "__elements", "id", "version", "iteration", "gnetId"):
+        dashboard.pop(key, None)
+
+    dashboard["panels"] = [
+        trim_panel(panel, upstream)
+        for panel in dashboard.get("panels", [])
+        if panel.get("title") not in upstream.drop_panels
+    ]
+
+    variables = [
+        variable
+        for variable in dashboard.get("templating", {}).get("list", [])
+        if variable.get("type") != "datasource" and variable["name"] not in upstream.drop_variables
+    ]
+    for variable in variables:
+        if variable.get("type") == "query":
+            for key in ("query", "definition"):
+                if isinstance(variable.get(key), dict):
+                    variable[key]["query"] = adapt_query(variable[key]["query"], upstream)
+                elif isinstance(variable.get(key), str):
+                    variable[key] = adapt_query(variable[key], upstream)
+    dashboard["templating"] = {"list": standard_variables() + variables}
+
+    use_prometheus_variable(dashboard)
+    dashboard.update(
+        uid="universiteams-" + Path(upstream.file).stem,
+        title=upstream.title,
+        tags=["universiteams"],
+        description=(
+            f"Vendored from github.com/{upstream.repo} ({upstream.path} at "
+            f"{upstream.commit[:12]}, {upstream.license}) and adapted to this stack: see "
+            "terraform/grafana/dashboards/README.md."
+        ),
+        links=[DASHBOARD_LINKS],
+        refresh="1m",
+    )
+
+    text = json.dumps(dashboard, indent=2, ensure_ascii=False)
+    for name in upstream.drop_variables:
+        if f"${name}" in text:
+            raise SystemExit(f"{upstream.file}: ${name} is still used after dropping it")
+    (DASHBOARDS / upstream.file).write_text(text + "\n")
+    print(f"vendored {upstream.file} from {upstream.repo}@{upstream.commit[:12]}")
+
+
+def trim_panel(panel: dict, upstream: Upstream) -> dict:
+    panel = dict(panel)
+    for old, new in upstream.replace:
+        panel["title"] = panel.get("title", "").replace(old, new)
+    if "panels" in panel:
+        panel["panels"] = [
+            trim_panel(child, upstream)
+            for child in panel["panels"]
+            if child.get("title") not in upstream.drop_panels
+        ]
+    if "targets" in panel:
+        panel["targets"] = [
+            {**target, "expr": adapt_query(target["expr"], upstream)}
+            for target in panel["targets"]
+            if not any(metric in target.get("expr", "") for metric in upstream.drop_metrics)
+        ]
+    return panel
+
+
+def adapt_query(query: str, upstream: Upstream) -> str:
+    for old, new in upstream.replace:
+        query = query.replace(old, new)
+    # Fixed windows hold too few samples at Alloy's 60 s scrape interval for rate().
+    query = re.sub(r"\[\s*(?:1m|5m|\$interval|\$__interval)\s*\]", "[$__rate_interval]", query)
+    # label_values(metric, label) needs braces to take the env matcher.
+    query = re.sub(r"label_values\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*,", r"label_values(\1{},", query)
+    return SELECTOR.sub(add_env_matcher, query)
+
+
+def add_env_matcher(match: re.Match) -> str:
+    rest = match.string[match.end() :].lstrip()
+    separator = "" if rest.startswith("}") else ", "
+    return f"{match.group(1)}{{{ENV_MATCHER}{separator}"
+
+
+def use_prometheus_variable(node: object) -> None:
+    """Points every Prometheus data source reference at the datasource variable."""
+    if isinstance(node, list):
+        for item in node:
+            use_prometheus_variable(item)
+    elif isinstance(node, dict):
+        source = node.get("datasource")
+        if isinstance(source, str) and source.startswith("$"):
+            node["datasource"] = dict(PROMETHEUS)
+        elif isinstance(source, dict) and (
+            source.get("type") == "prometheus" or str(source.get("uid", "")).startswith("$")
+        ):
+            node["datasource"] = dict(PROMETHEUS)
+        for value in node.values():
+            use_prometheus_variable(value)
+
+
+def standard_variables() -> list[dict]:
+    return [
+        {
+            "name": "datasource",
+            "label": "Data source",
+            "type": "datasource",
+            "query": "prometheus",
+            "current": {"text": "grafanacloud-prom", "value": "grafanacloud-prom"},
+            "hide": 0,
+            "refresh": 1,
+            "options": [],
+        },
+        {
+            "name": "env",
+            "label": "Environment",
+            "type": "query",
+            "datasource": dict(PROMETHEUS),
+            "query": "label_values(up, env)",
+            "definition": "label_values(up, env)",
+            "current": {"text": "prod", "value": "prod"},
+            "hide": 0,
+            "refresh": 1,
+            "sort": 1,
+            "includeAll": False,
+            "multi": False,
+            "options": [],
+        },
+    ]
+
+
+DASHBOARD_LINKS = {
+    "title": "Universiteams",
+    "type": "dashboards",
+    "tags": ["universiteams"],
+    "asDropdown": True,
+    "includeVars": True,
+    "keepTime": True,
+}
+
+
+# --- check ----------------------------------------------------------------------------
+
+
+def check() -> int:
+    kept = kept_metrics()
+    errors: list[str] = []
+    uids: dict[str, str] = {}
+
+    for path in sorted(DASHBOARDS.glob("*.json")):
+        dashboard = json.loads(path.read_text())
+        name = path.name
+        uid = dashboard.get("uid", "")
+        if not uid.startswith("universiteams-"):
+            errors.append(f"{name}: its uid must start with universiteams-")
+        if uid in uids:
+            errors.append(f"{name}: uid {uid} is also {uids[uid]}'s")
+        uids[uid] = name
+        if "universiteams" not in dashboard.get("tags", []):
+            errors.append(f"{name}: needs the universiteams tag, which links the dashboards")
+
+        variables = {v["name"]: v for v in dashboard.get("templating", {}).get("list", [])}
+        if variables.get("datasource", {}).get("type") != "datasource":
+            errors.append(f"{name}: needs a datasource variable")
+        if "env" not in variables:
+            errors.append(f"{name}: needs an env variable")
+
+        for where, query, language in queries(dashboard):
+            if language == "logql":
+                if ENV_MATCHER not in query:
+                    errors.append(f"{name}, {where}: the log query needs {ENV_MATCHER}")
+                continue
+            errors += [f"{name}, {where}: {problem}" for problem in check_promql(query, kept)]
+
+    for error in errors:
+        print(error, file=sys.stderr)
+    print(f"checked {len(uids)} dashboards: {len(errors)} problems")
+    return 1 if errors else 0
+
+
+def queries(dashboard: dict):
+    """Yields (where, query, language) for every panel query and query variable."""
+
+    def walk(panels: list, default_source: object):
+        for panel in panels:
+            source = panel.get("datasource", default_source)
+            for target in panel.get("targets", []):
+                target_source = target.get("datasource", source)
+                if "expr" in target:
+                    language = "logql" if uid_of(target_source) == LOKI_UID else "promql"
+                    yield f'panel "{panel.get("title", "")}"', target["expr"], language
+            yield from walk(panel.get("panels", []), source)
+
+    yield from walk(dashboard.get("panels", []), None)
+    for variable in dashboard.get("templating", {}).get("list", []):
+        if variable.get("type") == "query" and variable["name"] != "env":
+            query = variable.get("query")
+            query = query.get("query", "") if isinstance(query, dict) else query
+            yield f'variable "{variable["name"]}"', query or "", "promql"
+
+
+def uid_of(source: object) -> str:
+    return source.get("uid", "") if isinstance(source, dict) else str(source or "")
+
+
+def check_promql(query: str, kept: re.Pattern) -> list[str]:
+    problems = []
+    code = re.sub(r'"(?:[^"\\]|\\.)*"', '""', query)  # label values and regexes aside
+    for match in SELECTOR.finditer(code):
+        metric = match.group(1)
+        if not code[match.end() :].lstrip().startswith('env=""'):
+            problems.append(f"{metric}'s matchers must start with {ENV_MATCHER}")
+        if not kept.fullmatch(metric):
+            problems.append(f"{metric} isn't in alloy/config.alloy's keep-list")
+    for match in re.finditer(r"(?<![\w$])([A-Za-z_][A-Za-z0-9_]*)\b(?!\s*[{(])", code):
+        if kept.fullmatch(match.group(1)):
+            problems.append(f"{match.group(1)} needs braces to take {ENV_MATCHER}")
+    return problems
+
+
+def kept_metrics() -> re.Pattern:
+    """The regex of the keep rule in alloy/config.alloy's prometheus.relabel."""
+    config = ALLOY_CONFIG.read_text()
+    match = re.search(r'action\s*=\s*"keep".*?string\.join\(\[(.*?)\]\s*,\s*"\|"\)', config, re.S)
+    if not match:
+        raise SystemExit(f"no keep rule built with string.join in {ALLOY_CONFIG}")
+    entries = re.findall(r'"([^"]+)"', re.sub(r"//[^\n]*", "", match.group(1)))
+    return re.compile("(?:" + "|".join(entries) + ")")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

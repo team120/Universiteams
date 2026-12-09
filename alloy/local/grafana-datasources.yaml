@@ -8,6 +8,9 @@ datasources:
     access: proxy
     url: http://prometheus:9090
     isDefault: true
+    jsonData:
+      # Alloy's scrape interval, and Grafana Cloud's default: $__rate_interval needs it.
+      timeInterval: 60s
   - name: grafanacloud-logs
     uid: grafanacloud-logs
     type: loki

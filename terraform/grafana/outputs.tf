@@ -18,3 +18,11 @@ output "stack_url" {
   description = "The Grafana Cloud stack."
   value       = data.grafana_cloud_stack.this.url
 }
+
+output "dashboards" {
+  description = "Each dashboard's URL, by file name in dashboards/."
+  value = {
+    for name, dashboard in grafana_apps_dashboard_dashboard_v1beta1.this :
+    name => dashboard.metadata.url
+  }
+}

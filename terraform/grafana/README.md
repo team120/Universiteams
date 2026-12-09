@@ -5,8 +5,10 @@ Terraform manages the Universiteams Grafana Cloud stack's resources. Grafana All
 So far it creates:
 
 - `grafana_cloud_access_policy.alloy` and its token, which Alloy uses: they can write metrics and logs to the stack, and nothing else.
+- `grafana_cloud_stack_service_account.terraform` and its token, an **Editor** of the stack's Grafana: Terraform signs in with it to manage what's inside the stack ([`stack.tf`](stack.tf)).
+- The **Universiteams** folder, and a dashboard in it for each JSON file in [`dashboards/`](dashboards/README.md).
 
-Dashboards, alert rules, the Telegram and email contact points and the synthetic checks come next ([#319](https://github.com/team120/Universiteams/issues/319)).
+Alert rules, the Telegram and email contact points and the synthetic checks come next ([#319](https://github.com/team120/Universiteams/issues/319)).
 
 It's a root module of its own, apart from [`../`](../README.md) (OCI), with its state in the same bucket under another key. The stack is free; nothing here is billed.
 
@@ -29,13 +31,15 @@ An access policy is a set of permissions (scopes) on a realm; its tokens carry t
 2. **Create access policy**, with:
    - **Display name:** `Terraform`.
    - **Realm:** the stack. Created from inside the stack, the policy gets the stack's realm without asking; the Cloud Portal's dialog asks, so pick the stack there. That's all Terraform needs here.
-   - **Scopes:** **Access Policies**: Read, Write and Delete (`accesspolicies:read`, `accesspolicies:write`, `accesspolicies:delete`), and **Stacks**: Read (`stacks:read`). If one isn't listed, **Add scope** finds it.
+   - **Scopes:** **Access Policies**: Read, Write and Delete (`accesspolicies:read`, `accesspolicies:write`, `accesspolicies:delete`), **Stacks**: Read (`stacks:read`), and **Stack Service Accounts**: Write (`stack-service-accounts:write`), for Terraform's own account in the stack. If one isn't listed, **Add scope** finds it.
 3. On the new policy, **Add token**:
    - **Display name:** who and where it's for, such as `terraform-<your name>`.
    - **Expiration date:** a year ahead, as Grafana recommends. When it expires, Terraform's calls fail with a 401; add another token to the same policy. Production doesn't notice: Alloy uses its own token.
 4. **Copy to clipboard**: the token, which starts with `glc_`, is shown only once. Paste it straight into `terraform.tfvars` (step 3), not into a chat or a ticket.
 
-If the token leaks, delete it on the policy's page, then add a new one. The dashboards and alerts of [#319](https://github.com/team120/Universiteams/issues/319) will need one more scope on this policy, `stack-service-accounts:write`.
+If the token leaks, delete it on the policy's page, then add a new one.
+
+A policy created before the dashboards lacks `stack-service-accounts:write`: edit the policy and add it. If `terraform plan` then fails with a 403 on `grafana_cloud_stack_service_account.terraform`, add a new token to the policy and put it in `terraform.tfvars`.
 
 ## 3. Init
 
@@ -56,11 +60,20 @@ Both files are gitignored.
 terraform plan
 ```
 
-The first plan says `Plan: 2 to add, 0 to change, 0 to destroy.`: `grafana_cloud_access_policy.alloy` with the scopes `metrics:write` and `logs:write` on the stack's realm, and its token. Then:
+On a new stack, the first plan adds 11 resources:
+
+- `grafana_cloud_access_policy.alloy`, with the scopes `metrics:write` and `logs:write` on the stack's realm, and its token;
+- Terraform's service account in the stack, and its token;
+- the **Universiteams** folder and its six dashboards.
+
+Production's stack already has Alloy's policy and token, so its plan adds the other 9. Then:
 
 ```bash
 terraform apply
+terraform output dashboards   # each dashboard's URL
 ```
+
+Run it again after merging a change to `dashboards/`. CI doesn't apply this module yet ([#296](https://github.com/team120/Universiteams/issues/296)).
 
 ## 5. Hand Alloy its settings
 
@@ -82,4 +95,6 @@ Then check in the stack's **Explore**: `up{env="prod"}` is 1 for every job, and 
 - **Rotating Alloy's token:** `terraform apply -replace=grafana_cloud_access_policy_token.alloy`, set `GRAFANA_CLOUD_TOKEN` again (step 5), and redeploy right away. The old token stops working at once, and Grafana Cloud refuses what Alloy sends until the redeploy: that data is lost.
 - **Rotating the monitor password:** set a new `POSTGRES_MONITOR_PASSWORD` and redeploy: the deploy updates the role.
 - **Terraform's own token:** when it expires or leaks, add a new one to the `Terraform` policy (step 2), delete the old one, and update `terraform.tfvars`.
-- **Tests:** `terraform test` runs the configuration against a mocked provider: that Alloy's token can only write to this stack, and that the outputs give `alloy.env` the right endpoints. It needs no credentials; CI runs it with `fmt -check` and `validate`.
+- **Terraform's account in the stack:** its token lives only in the Terraform state, without an expiry. To rotate it: `terraform apply -replace=grafana_cloud_stack_service_account_token.terraform`.
+- **Dashboards:** [`dashboards/README.md`](dashboards/README.md) says where each one comes from and how to change one.
+- **Tests:** `terraform test` runs the configuration against a mocked provider: that Alloy's token can only write to this stack, that the outputs give `alloy.env` the right endpoints, that every dashboard lands in the folder under its JSON's uid, and that Terraform's account in the stack is an Editor. It needs no credentials; CI runs it with `fmt -check` and `validate`, and `make dashboards-check` checks the dashboards' JSON.

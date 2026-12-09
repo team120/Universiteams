@@ -1,7 +1,7 @@
 # Local stand-ins for Grafana Cloud, to try the Alloy pipeline before it reaches
 # production. `make obs` runs them on top of the prod stack (docker-compose.prod.yml), and
 # alloy.env.example points Alloy at them. Never deployed. See README "Observability".
-#   Grafana:    http://localhost:3001
+#   Grafana:    http://localhost:3001 (terraform/grafana/dashboards, in the folder Universiteams)
 #   Prometheus: http://localhost:9090 (Status > TSDB status counts the series)
 #   Alloy:      http://localhost:12345 (each component's state)
 services:
@@ -38,6 +38,8 @@ services:
       GF_AUTH_DISABLE_LOGIN_FORM: 'true'
     volumes:
       - ./alloy/local/grafana-datasources.yaml:/etc/grafana/provisioning/datasources/datasources.yaml:ro
+      - ./alloy/local/grafana-dashboards.yaml:/etc/grafana/provisioning/dashboards/dashboards.yaml:ro
+      - ./terraform/grafana/dashboards:/var/lib/grafana/dashboards:ro
     ports:
       - 127.0.0.1:3001:3000
     depends_on:
