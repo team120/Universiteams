@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.14.1](https://github.com/team120/Universiteams/compare/v1.14.0...v1.14.1) (2026-12-09)
+
+
+### Fixes
+
+* **infra:** keep Traefik's service label on request metrics ([#328](https://github.com/team120/Universiteams/issues/328)) ([0227ecd](https://github.com/team120/Universiteams/commit/0227ecd6509ecf4e47cc1e27f2450e42aa617d1f))
+
 ## [1.14.0](https://github.com/team120/Universiteams/compare/v1.13.0...v1.14.0) (2026-12-08)
 
 
