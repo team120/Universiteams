@@ -37,6 +37,11 @@ run "dashboards_land_in_the_folder" {
     ])
     error_message = "Each dashboard's uid must be its JSON's, which the dashboards link to."
   }
+
+  assert {
+    condition     = output.dashboards["overview"] == "https://universiteams.grafana.net/d/universiteams-overview"
+    error_message = "The dashboards output must give each dashboard's URL in the stack."
+  }
 }
 
 run "terraform_signs_in_to_the_stack_as_an_editor" {
