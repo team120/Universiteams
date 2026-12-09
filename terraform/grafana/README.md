@@ -75,6 +75,13 @@ terraform output dashboards   # each dashboard's URL
 
 Run it again after merging a change to `dashboards/`. CI doesn't apply this module yet ([#296](https://github.com/team120/Universiteams/issues/296)).
 
+On a new stack, the first apply can fail right after creating the folder, with `403 getFolderByUidForbidden` and `Permissions needed: folders:read`. Grafana gives the folder's creator, Terraform's service account, its permissions on the folder a moment after creating it, and the provider reads the folder back at once. The folder is fine, but Terraform marks it tainted, so the next apply would delete and recreate it. Instead:
+
+```bash
+terraform untaint grafana_folder.universiteams
+terraform apply
+```
+
 ## 5. Hand Alloy its settings
 
 CD writes Alloy's `alloy.env` from the **production** environment's variables and secrets (see [`../../ansible/README.md`](../../ansible/README.md#deploy)). Set them from this module's outputs:

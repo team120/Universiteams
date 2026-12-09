@@ -24,6 +24,7 @@ In every one, it:
 
 - points each query at the **Data source** variable, and adds the **Environment** variable, with `env="$env"` in every selector;
 - replaces fixed rate windows (`[1m]`, `[5m]`, Traefik's `$interval`) with `$__rate_interval`. Alloy scrapes every 60 seconds, so a 1-minute window holds a single sample and `rate()` returns nothing;
+- makes every row span the grid's 24 columns. Grafana 13's dashboard API, which Terraform uses, rejects the Docker mixin's rows: they have no width;
 - sets the uid, title, tag and menu above, and a 1-minute refresh.
 
 And in each:
@@ -44,6 +45,6 @@ To update one, set a newer commit in `UPSTREAMS` in `dashboards.py`, run `make d
 4. `make dashboards-check`. CI runs it too.
 5. After the merge, `terraform apply` in `terraform/grafana` (see [its README](../README.md#4-plan-and-apply)).
 
-`make dashboards-check` checks the points in step 3, and that [`alloy/config.alloy`](../../../alloy/config.alloy)'s keep-list has every metric the dashboards query. Alloy drops the rest before it leaves the host, so a panel on one stays empty. To chart a new metric, add it to the keep-list: it reaches production with the next release, while `terraform apply` updates the dashboards at once, so the panel stays empty until that release is deployed.
+`make dashboards-check` checks the points in step 3, that each panel has a size and fits the 24-column grid (Grafana's dashboard API rejects the dashboard otherwise, but only at `terraform apply`), and that [`alloy/config.alloy`](../../../alloy/config.alloy)'s keep-list has every metric the dashboards query. Alloy drops the rest before it leaves the host, so a panel on one stays empty. To chart a new metric, add it to the keep-list: it reaches production with the next release, while `terraform apply` updates the dashboards at once, so the panel stays empty until that release is deployed.
 
 Locally the **Last backup** and **Disk usage** panels stay empty: no backup runs on your machine, and Docker Desktop's VM has no `/` or `/srv/data` disk.

@@ -10,6 +10,8 @@ edits made by hand to its JSON are lost on the next run.
 
 `check` fails when a dashboard in dashboards/:
 - lacks the universiteams- uid prefix or tag, or the datasource and env variables;
+- has a panel whose gridPos Grafana 13's dashboard API rejects: off the 24-column grid,
+  or without a width or height;
 - has a Prometheus selector that doesn't start with env="$env", or a Loki query without it;
 - queries a metric that alloy/config.alloy doesn't keep, which never reaches Grafana Cloud.
 
@@ -141,6 +143,8 @@ UPSTREAMS = (
     ),
 )
 
+GRID_COLUMNS = 24
+
 # A metric name and the opening brace of its label matchers.
 SELECTOR = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)\s*\{")
 ENV_MATCHER = 'env="$env"'
@@ -224,6 +228,10 @@ def trim_panel(panel: dict, upstream: Upstream) -> dict:
     panel = dict(panel)
     for old, new in upstream.replace:
         panel["title"] = panel.get("title", "").replace(old, new)
+    if panel.get("type") == "row":
+        # Rows span the grid. The Docker mixin's have no width, which Grafana's file
+        # provisioning ignores and its dashboard API rejects.
+        panel["gridPos"] = {**panel.get("gridPos", {}), "x": 0, "w": GRID_COLUMNS}
     if "panels" in panel:
         panel["panels"] = [
             trim_panel(child, upstream)
@@ -332,6 +340,8 @@ def check() -> int:
         if "universiteams" not in dashboard.get("tags", []):
             errors.append(f"{name}: needs the universiteams tag, which links the dashboards")
 
+        errors += [f"{name}, {problem}" for problem in check_layout(dashboard.get("panels", []))]
+
         variables = {v["name"]: v for v in dashboard.get("templating", {}).get("list", [])}
         if variables.get("datasource", {}).get("type") != "datasource":
             errors.append(f"{name}: needs a datasource variable")
@@ -349,6 +359,23 @@ def check() -> int:
         print(error, file=sys.stderr)
     print(f"checked {len(uids)} dashboards: {len(errors)} problems")
     return 1 if errors else 0
+
+
+def check_layout(panels: list) -> list[str]:
+    """Panels whose gridPos Grafana 13's dashboard API rejects: it validates the schema."""
+    problems = []
+    for panel in panels:
+        grid = panel.get("gridPos", {})
+        x, y, w, h = (grid.get(key) for key in ("x", "y", "w", "h"))
+        if not all(isinstance(value, int) for value in (x, y, w, h)):
+            problems.append(f'panel "{panel.get("title", "")}": gridPos needs x, y, w and h')
+        elif w < 1 or h < 1 or x < 0 or y < 0 or x + w > GRID_COLUMNS:
+            problems.append(
+                f'panel "{panel.get("title", "")}": gridPos {grid} is off the '
+                f"{GRID_COLUMNS}-column grid or has no size"
+            )
+        problems += check_layout(panel.get("panels", []))
+    return problems
 
 
 def queries(dashboard: dict):
