@@ -245,8 +245,11 @@ prometheus.relabel "default" {
 	}
 
 	// cAdvisor names a container by its cgroup; the compose service is the stable name.
+	// The regex skips series without the compose label: the default, (.*), also matches
+	// an empty value and would erase Traefik's own service label.
 	rule {
 		source_labels = ["container_label_com_docker_compose_service"]
+		regex         = "(.+)"
 		target_label  = "service"
 	}
 
