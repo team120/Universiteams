@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.15.1](https://github.com/team120/Universiteams/compare/v1.15.0...v1.15.1) (2026-12-09)
+
+
+### Fixes
+
+* **infra:** make the Containers dashboard valid for Grafana's dashboard API ([#332](https://github.com/team120/Universiteams/issues/332)) ([2610cb1](https://github.com/team120/Universiteams/commit/2610cb170f3e363dba46b7ffb0ac01d34161b246))
+
 ## [1.15.0](https://github.com/team120/Universiteams/compare/v1.14.1...v1.15.0) (2026-12-09)
 
 
