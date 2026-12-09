@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.14.0](https://github.com/team120/Universiteams/compare/v1.13.0...v1.14.0) (2026-12-08)
+
+
+### Features
+
+* **infra:** ship logs and metrics to Grafana Cloud with Alloy ([#325](https://github.com/team120/Universiteams/issues/325)) ([91e7cfe](https://github.com/team120/Universiteams/commit/91e7cfeae17eac258ce23d820c6fededa2eeb74e))
+
 ## [1.13.0](https://github.com/team120/Universiteams/compare/v1.12.1...v1.13.0) (2026-12-08)
 
 
