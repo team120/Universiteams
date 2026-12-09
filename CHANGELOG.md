@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.15.0](https://github.com/team120/Universiteams/compare/v1.14.1...v1.15.0) (2026-12-09)
+
+
+### Features
+
+* **infra:** add Grafana dashboards for the API and its services, managed with Terraform ([#330](https://github.com/team120/Universiteams/issues/330)) ([987da60](https://github.com/team120/Universiteams/commit/987da60ed7a434c82b729f94491e930151bc9bc6))
+
 ## [1.14.1](https://github.com/team120/Universiteams/compare/v1.14.0...v1.14.1) (2026-12-09)
 
 
