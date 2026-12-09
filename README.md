@@ -209,7 +209,8 @@ Every series and log line has an `env` label: `prod` in production. Session cook
 
 - **Setup:** [`terraform/grafana/README.md`](terraform/grafana/README.md) creates Alloy's token and lists the **production** variables and secrets CD needs (see also [`ansible/README.md`](ansible/README.md#deploy)).
 - **Configuration:** [`alloy/config.alloy`](alloy/config.alloy). It sends only the metrics on its keep-list, to stay well within the free tier's 10k series: to chart a new one, add it there. A change reaches production with the next release.
-- **Dashboards, alerts** (Telegram, and email for critical ones) **and synthetic checks** come next, as code in `terraform/grafana/` ([#319](https://github.com/team120/Universiteams/issues/319)).
+- **Dashboards:** in the stack's **Universiteams** folder. Start with **Universiteams overview**; Host, Containers, Postgres, Redis and Traefik are those projects' own dashboards, adapted to what Alloy sends. They're JSON files in [`terraform/grafana/dashboards/`](terraform/grafana/dashboards/README.md), which Terraform applies; `make dashboards-check` checks them against the keep-list.
+- **Alerts** (Telegram, and email for critical ones) **and synthetic checks** come next, as code in `terraform/grafana/` ([#319](https://github.com/team120/Universiteams/issues/319)).
 
 #### Trying it locally
 
@@ -220,7 +221,7 @@ $ make obs        # Grafana: http://localhost:3001, Prometheus: http://localhost
 $ make down-pd    # keeps .prod-data
 ```
 
-The local Grafana's data sources have the Grafana Cloud stack's UIDs (`grafanacloud-prom`, `grafanacloud-logs`), so a dashboard built there works in the stack. Prometheus's **Status** → **TSDB status** counts the series. On Docker Desktop, the host metrics are its Linux VM's, and there's no journal.
+The local Grafana shows the dashboards of `terraform/grafana/dashboards/` and reloads them when the files change. Its data sources have the Grafana Cloud stack's UIDs (`grafanacloud-prom`, `grafanacloud-logs`) and scrape interval, so a dashboard built there works in the stack. Prometheus's **Status** → **TSDB status** counts the series. On Docker Desktop, the host metrics are its Linux VM's, and there's no journal.
 
 ### Setup and Running the app
 

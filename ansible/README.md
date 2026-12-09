@@ -119,7 +119,7 @@ $ journalctl -u universiteams-backup                 # what each run printed
 $ sudo systemctl start universiteams-backup          # back up now
 ```
 
-When a dump or an upload fails, the service exits with an error and shows in `systemctl --failed` until a later run succeeds. The journal says why, and Alloy ships it to Grafana Cloud (`{unit="universiteams-backup.service"}`). After each upload, the script writes the time and the dump's size to `/srv/data/node-textfile/backup.prom`, which Alloy ships as `universiteams_backup_last_success_timestamp_seconds` and `universiteams_backup_last_size_bytes`. The alert on a missing backup comes with [#319](https://github.com/team120/Universiteams/issues/319).
+When a dump or an upload fails, the service exits with an error and shows in `systemctl --failed` until a later run succeeds. The journal says why, and Alloy ships it to Grafana Cloud (`{unit="universiteams-backup.service"}`). After each upload, the script writes the time and the dump's size to `/srv/data/node-textfile/backup.prom`, which Alloy ships as `universiteams_backup_last_success_timestamp_seconds` and `universiteams_backup_last_size_bytes`. The **Universiteams overview** dashboard shows how long ago the last one was; the alert on a missing backup comes with [#319](https://github.com/team120/Universiteams/issues/319).
 
 ### Get a backup
 
