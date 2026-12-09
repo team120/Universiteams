@@ -81,6 +81,40 @@ class TrimPanelTest(unittest.TestCase):
         self.assertEqual(trimmed["panels"][0]["targets"], [{"expr": 'up{env="$env"}'}])
 
 
+class RowTest(unittest.TestCase):
+    def test_rows_span_the_grid(self):
+        row = {"type": "row", "title": "Overview", "gridPos": {"h": 1, "w": 0, "x": 20, "y": 5}}
+        self.assertEqual(
+            dashboards.trim_panel(row, UPSTREAM)["gridPos"], {"h": 1, "w": 24, "x": 0, "y": 5}
+        )
+
+
+class CheckLayoutTest(unittest.TestCase):
+    def test_accepts_panels_on_the_grid(self):
+        panels = [
+            {"title": "Row", "gridPos": {"x": 0, "y": 0, "w": 24, "h": 1}},
+            {"title": "Half", "gridPos": {"x": 12, "y": 1, "w": 12, "h": 8}},
+        ]
+        self.assertEqual(dashboards.check_layout(panels), [])
+
+    def test_rejects_what_grafanas_dashboard_api_rejects(self):
+        for grid in (
+            {"x": 0, "y": 0, "w": 0, "h": 1},  # the Docker mixin's rows
+            {"x": 20, "y": 0, "w": 12, "h": 8},  # past column 24
+            {"x": 0, "y": 0, "w": 12},  # no height
+        ):
+            with self.subTest(grid=grid):
+                self.assertEqual(len(dashboards.check_layout([{"title": "P", "gridPos": grid}])), 1)
+
+    def test_checks_panels_inside_collapsed_rows(self):
+        row = {
+            "title": "Row",
+            "gridPos": {"x": 0, "y": 0, "w": 24, "h": 1},
+            "panels": [{"title": "Inside", "gridPos": {"x": 0, "y": 1, "w": 0, "h": 8}}],
+        }
+        self.assertEqual(len(dashboards.check_layout([row])), 1)
+
+
 class DatasourceTest(unittest.TestCase):
     def test_points_prometheus_references_at_the_variable_and_leaves_others(self):
         dashboard = {
