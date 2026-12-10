@@ -64,7 +64,7 @@ When the trouble started with a deploy, roll back first and investigate after ([
 1. See why the last run failed: `journalctl -u universiteams-backup`, or `{unit="universiteams-backup.service"}` in Explore.
 2. Once it's fixed, back up now: `sudo systemctl start universiteams-backup`. The alert resolves within a few minutes of the upload.
 
-If none is recorded, the host's backup script predates the metric: run `make host`, then back up now.
+If none is recorded, no backup has succeeded since the data volume was created: back up now.
 
 ## A metrics source is down
 

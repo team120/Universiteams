@@ -1,7 +1,7 @@
 #!/bin/bash
 # Dumps the database and uploads the archive to Object Storage, signed in as the
 # instance itself (instance principal). universiteams-backup.timer runs it nightly.
-# Managed by Ansible (host.yml).
+# Managed by Ansible (deploy.yml).
 set -euo pipefail
 
 # A backup missed while the host was off runs at boot, maybe before Docker or Postgres

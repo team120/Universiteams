@@ -1,8 +1,8 @@
 ---
-# Deploys one released version of the API. Only the CD workflow runs it: on a release tag,
-# or manually with a version to roll back (see README). It needs docker.prod.env and
-# alloy.env in the repo root, which CD writes with create-env-file.sh and
-# create-alloy-env-file.sh, and a host configured by host.yml.
+# Deploys one released version of the API and the nightly backup of its database. Only
+# the CD workflow runs it: on a release tag, or manually with a version to roll back (see
+# README). It needs docker.prod.env and alloy.env in the repo root, which CD writes with
+# create-env-file.sh and create-alloy-env-file.sh, and a host configured by host.yml.
 - name: Deploy the API
   hosts: all
   # A deploy failing after Alloy's configuration changed still restarts Alloy, which a
@@ -162,6 +162,36 @@
           API_TAG={{ api_tag }}
           DATA_DIR={{ data_dir }}
         mode: "0644"
+
+    # Ships with each release, like the compose file: a change to the backup reaches the
+    # host without anyone running host.yml. It uses the OCI CLI and the node-textfile
+    # directory that host.yml installs.
+    - name: Install the nightly backup
+      become: true
+      block:
+        - name: Install the backup script
+          ansible.builtin.template:
+            src: universiteams-backup.sh.j2
+            dest: /usr/local/sbin/universiteams-backup
+            mode: "0755"
+
+        - name: Install the backup service and timer
+          ansible.builtin.template:
+            src: "{{ item }}.j2"
+            dest: /etc/systemd/system/{{ item }}
+            mode: "0644"
+          loop:
+            - universiteams-backup.service
+            - universiteams-backup.timer
+          register: backup_units
+
+        - name: Back up the database nightly
+          ansible.builtin.systemd_service:
+            name: universiteams-backup.timer
+            enabled: true
+            # A changed schedule applies once the timer restarts.
+            state: "{{ 'restarted' if backup_units is changed else 'started' }}"
+            daemon_reload: "{{ backup_units is changed }}"
 
     # pull: missing pulls the new app tag from GHCR and the other images only the first
     # time, which keeps Docker Hub's anonymous pulls rare. Containers whose
