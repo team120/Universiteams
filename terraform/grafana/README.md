@@ -7,8 +7,9 @@ So far it creates:
 - `grafana_cloud_access_policy.alloy` and its token, which Alloy uses: they can write metrics and logs to the stack, and nothing else.
 - `grafana_cloud_stack_service_account.terraform` and its token, an **Editor** of the stack's Grafana: Terraform signs in with it to manage what's inside the stack ([`stack.tf`](stack.tf)).
 - The **Universiteams** folder, and a dashboard in it for each JSON file in [`dashboards/`](dashboards/README.md).
+- The Telegram and email contact points, and the notification policy that routes alerts to them by severity ([`alerting.tf`](alerting.tf)).
 
-Alert rules, the Telegram and email contact points and the synthetic checks come next ([#319](https://github.com/team120/Universiteams/issues/319)).
+Alert rules and the synthetic checks come next ([#319](https://github.com/team120/Universiteams/issues/319)).
 
 It's a root module of its own, apart from [`../`](../README.md) (OCI), with its state in the same bucket under another key. The stack is free; nothing here is billed.
 
@@ -21,7 +22,7 @@ Sign up at [grafana.com](https://grafana.com) on the free plan and create the st
 
 ## 2. Token for Terraform (once)
 
-Terraform signs in to Grafana Cloud with an access policy token you create by hand: the one thing it can't create for itself. This token can create and delete other tokens, Alloy's included, so it stays on your machine, in `terraform.tfvars`. Alloy gets a separate, write-only token that Terraform creates (step 4).
+Terraform signs in to Grafana Cloud with an access policy token you create by hand: the one thing it can't create for itself. This token can create and delete other tokens, Alloy's included, so it stays on your machine, in `terraform.tfvars`. Alloy gets a separate, write-only token that Terraform creates (step 5).
 
 An access policy is a set of permissions (scopes) on a realm; its tokens carry those permissions.
 
@@ -35,45 +36,74 @@ An access policy is a set of permissions (scopes) on a realm; its tokens carry t
 3. On the new policy, **Add token**:
    - **Display name:** who and where it's for, such as `terraform-<your name>`.
    - **Expiration date:** a year ahead, as Grafana recommends. When it expires, Terraform's calls fail with a 401; add another token to the same policy. Production doesn't notice: Alloy uses its own token.
-4. **Copy to clipboard**: the token, which starts with `glc_`, is shown only once. Paste it straight into `terraform.tfvars` (step 3), not into a chat or a ticket.
+4. **Copy to clipboard**: the token, which starts with `glc_`, is shown only once. Paste it straight into `terraform.tfvars` (step 4), not into a chat or a ticket.
 
 If the token leaks, delete it on the policy's page, then add a new one.
 
 A policy created before the dashboards lacks `stack-service-accounts:write`: edit the policy and add it. If `terraform plan` then fails with a 403 on `grafana_cloud_stack_service_account.terraform`, add a new token to the policy and put it in `terraform.tfvars`.
 
-## 3. Init
+## 3. Alert channels (once)
+
+Every alert goes to a Telegram group, routed by its `severity` label: a `critical` one also goes by email, and a `warning` arrives without sound. Terraform reads the group and the addresses from `terraform.tfvars` (step 4), and `terraform plan` refuses to run without them. `terraform.tfvars.example` has a line for each.
+
+### Telegram bot
+
+Alerts come from a bot of our own.
+
+1. In Telegram, open **@BotFather**, the official bot that creates bots (it has a blue check mark), and send `/newbot`.
+2. Give the bot a name, such as `Universiteams alerts`, and a username ending in `bot`, such as `universiteams_alerts_bot`.
+3. BotFather answers with the bot's token, which looks like `123456789:AA...`. Set it as `telegram_bot_token`. Anyone with the token can post as the bot, so keep it only in `terraform.tfvars`.
+
+### Telegram group
+
+1. Create a group with the people who should get the alerts, and add the bot to it.
+2. In the group, send `/start@<bot username>`. In a group, a bot sees only commands addressed to it, so a plain message won't work.
+3. In a browser, open `https://api.telegram.org/bot<token>/getUpdates`, with the bot's token after `bot`. Find your message's `"chat":{"id":-...` and copy the number, including the minus sign. Set it as `telegram_chat_id`. If `result` is empty, send the command again and reload.
+
+When some of a group's settings change, Telegram turns the group into a supergroup. The supergroup gets a new ID that starts with `-100`, and alerts sent to the old ID fail. `getUpdates` then shows the new ID as `migrate_to_chat_id`: update `telegram_chat_id` and apply again.
+
+### Email
+
+`alert_emails` lists the addresses that critical alerts also go to. Grafana Cloud sends the emails itself, so there's no mail server to set up.
+
+### Check them
+
+After the apply that creates the contact points, open **Alerting** → **Notification configuration** → **Contact points** in the stack. Open each of the three and use **Test**: `Telegram` and `Telegram and email` post to the group with sound, `Telegram, silent` without, and `Telegram and email` also mails every address in `alert_emails`.
+
+## 4. Init
 
 It needs the OCI CLI set up for the state bucket, as in [`../README.md`](../README.md) (steps 1 and 2).
 
 ```bash
 cd terraform/grafana
 cp backend.hcl.example backend.hcl            # set the namespace from `oci os ns get`
-cp terraform.tfvars.example terraform.tfvars  # set the token and the stack's slug
+cp terraform.tfvars.example terraform.tfvars  # set the token, the stack's slug and the alert channels
 terraform init -backend-config=backend.hcl
 ```
 
 Both files are gitignored.
 
-## 4. Plan and apply
+## 5. Plan and apply
 
 ```bash
 terraform plan
 ```
 
-On a new stack, the first plan adds 11 resources:
+On a new stack, the first plan adds 15 resources:
 
 - `grafana_cloud_access_policy.alloy`, with the scopes `metrics:write` and `logs:write` on the stack's realm, and its token;
 - Terraform's service account in the stack, and its token;
-- the **Universiteams** folder and its six dashboards.
+- the **Universiteams** folder and its six dashboards;
+- the three contact points and the notification policy.
 
-Production's stack already has Alloy's policy and token, so its plan adds the other 9. Then:
+Later plans add, change or delete only what differs from the stack. Then:
 
 ```bash
 terraform apply
 terraform output dashboards   # each dashboard's URL
 ```
 
-Run it again after merging a change to `dashboards/`. CI doesn't apply this module yet ([#296](https://github.com/team120/Universiteams/issues/296)).
+Run it again after merging a change to this module. CI doesn't apply this module yet ([#296](https://github.com/team120/Universiteams/issues/296)).
 
 On a new stack, the first apply can fail right after creating the folder, with `403 getFolderByUidForbidden` and `Permissions needed: folders:read`. Grafana gives the folder's creator, Terraform's service account, its permissions on the folder a moment after creating it, and the provider reads the folder back at once. The folder is fine, but Terraform marks it tainted, so the next apply would delete and recreate it. Instead:
 
@@ -82,7 +112,7 @@ terraform untaint grafana_folder.universiteams
 terraform apply
 ```
 
-## 5. Hand Alloy its settings
+## 6. Hand Alloy its settings
 
 CD writes Alloy's `alloy.env` from the **production** environment's variables and secrets (see [`../../ansible/README.md`](../../ansible/README.md#deploy)). Set them from this module's outputs:
 
@@ -99,9 +129,12 @@ Then check in the stack's **Explore**: `up{env="prod"}` is 1 for every job, and 
 
 ## Day 2
 
-- **Rotating Alloy's token:** `terraform apply -replace=grafana_cloud_access_policy_token.alloy`, set `GRAFANA_CLOUD_TOKEN` again (step 5), and redeploy right away. The old token stops working at once, and Grafana Cloud refuses what Alloy sends until the redeploy: that data is lost.
+- **Rotating Alloy's token:** `terraform apply -replace=grafana_cloud_access_policy_token.alloy`, set `GRAFANA_CLOUD_TOKEN` again (step 6), and redeploy right away. The old token stops working at once, and Grafana Cloud refuses what Alloy sends until the redeploy: that data is lost.
 - **Rotating the monitor password:** set a new `POSTGRES_MONITOR_PASSWORD` and redeploy: the deploy updates the role.
+- **The Telegram bot's token:** if it leaks, send `/revoke` to @BotFather and pick the bot. Put the new token in `terraform.tfvars` and apply: alerts don't reach Telegram until then.
+- **Who gets the alerts:** add or remove people in the Telegram group; for email, change `alert_emails` and apply.
+- **Routing:** Terraform owns the stack's whole notification policy, and its contact points are read-only in the UI: change [`alerting.tf`](alerting.tf) and apply. An apply replaces any policy added by hand.
 - **Terraform's own token:** when it expires or leaks, add a new one to the `Terraform` policy (step 2), delete the old one, and update `terraform.tfvars`.
 - **Terraform's account in the stack:** its token lives only in the Terraform state, without an expiry. To rotate it: `terraform apply -replace=grafana_cloud_stack_service_account_token.terraform`.
 - **Dashboards:** [`dashboards/README.md`](dashboards/README.md) says where each one comes from and how to change one.
-- **Tests:** `terraform test` runs the configuration against a mocked provider: that Alloy's token can only write to this stack, that the outputs give `alloy.env` the right endpoints, that every dashboard lands in the folder under its JSON's uid, and that Terraform's account in the stack is an Editor. It needs no credentials; CI runs it with `fmt -check` and `validate`, and `make dashboards-check` checks the dashboards' JSON.
+- **Tests:** `terraform test` runs the configuration against a mocked provider: that Alloy's token can only write to this stack, that the outputs give `alloy.env` the right endpoints, that every dashboard lands in the folder under its JSON's uid, that Terraform's account in the stack is an Editor, that alerts reach the contact point for their severity, and that the alert channels' variables refuse a person's chat ID, a malformed bot token and a missing or malformed address. It needs no credentials; CI runs it with `fmt -check` and `validate`, and `make dashboards-check` checks the dashboards' JSON.

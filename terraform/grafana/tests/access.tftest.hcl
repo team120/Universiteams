@@ -12,6 +12,9 @@ mock_provider "grafana" {
 variables {
   cloud_access_policy_token = "glc_test"
   stack_slug                = "universiteams"
+  telegram_bot_token        = "123456789:test"
+  telegram_chat_id          = "-1001234567890"
+  alert_emails              = ["alerts@example.com"]
 }
 
 run "alloy_can_only_write_to_the_stack" {
