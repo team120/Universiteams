@@ -72,7 +72,7 @@ Only the **Universiteams CD** workflow deploys, so deploys never overlap and alw
 | `GRAFANA_CLOUD_TOKEN` | Alloy's token, which can only write metrics and logs: `terraform output -raw alloy_token` in `terraform/grafana` |
 | `POSTGRES_MONITOR_PASSWORD` | The password of `monitor`, the Postgres role Alloy reads statistics as: 16 or more letters, digits, or `-._~`, such as `openssl rand -hex 32` |
 
-And these variables, from `terraform output alloy_variables` in `terraform/grafana`: `PROMETHEUS_REMOTE_WRITE_URL`, `PROMETHEUS_USERNAME`, `LOKI_PUSH_URL` and `LOKI_USERNAME`. `create-alloy-env-file.sh` writes them, with the two secrets above, to `alloy.env`, Alloy's environment, kept apart from the app's. It fails the deploy before it reaches the host if any is missing. [`terraform/grafana/README.md`](../terraform/grafana/README.md#5-hand-alloy-its-settings) sets them all.
+And these variables, from `terraform output alloy_variables` in `terraform/grafana`: `PROMETHEUS_REMOTE_WRITE_URL`, `PROMETHEUS_USERNAME`, `LOKI_PUSH_URL` and `LOKI_USERNAME`. `create-alloy-env-file.sh` writes them, with the two secrets above, to `alloy.env`, Alloy's environment, kept apart from the app's. It fails the deploy before it reaches the host if any is missing. [`terraform/grafana/README.md`](../terraform/grafana/README.md#6-hand-alloy-its-settings) sets them all.
 
 Postgres sets its user and password only when it creates the database, the first time it starts, and the API seeds the super admin then too. Changing `POSTGRES_USER`, `POSTGRES_PASSWORD` or `SUPER_ADMIN_PASSWORD` later doesn't change them in the database.
 

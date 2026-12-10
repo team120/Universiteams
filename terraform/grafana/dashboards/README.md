@@ -43,7 +43,7 @@ To update one, set a newer commit in `UPSTREAMS` in `dashboards.py`, run `make d
 2. **Export** → **Export as JSON**, in the classic format: `panels` at the top level, not a Kubernetes resource. Leave **Export the dashboard to use in another instance** off: the data sources are already variables. Copy it over the file, keeping its `uid`.
 3. A new dashboard needs a uid starting with `universiteams-`, the `universiteams` tag, and the `datasource` and `env` variables: copy them from `overview.json`. Start each Prometheus selector with `env="$env"`.
 4. `make dashboards-check`. CI runs it too.
-5. After the merge, `terraform apply` in `terraform/grafana` (see [its README](../README.md#4-plan-and-apply)).
+5. After the merge, `terraform apply` in `terraform/grafana` (see [its README](../README.md#5-plan-and-apply)).
 
 `make dashboards-check` checks the points in step 3, that each panel has a size and fits the 24-column grid (Grafana's dashboard API rejects the dashboard otherwise, but only at `terraform apply`), and that [`alloy/config.alloy`](../../../alloy/config.alloy)'s keep-list has every metric the dashboards query. Alloy drops the rest before it leaves the host, so a panel on one stays empty. To chart a new metric, add it to the keep-list: it reaches production with the next release, while `terraform apply` updates the dashboards at once, so the panel stays empty until that release is deployed.
 
