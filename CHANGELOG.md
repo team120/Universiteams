@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.17.2](https://github.com/team120/Universiteams/compare/v1.17.1...v1.17.2) (2026-12-10)
+
+
+### Fixes
+
+* **seed:** give the seed's demo accounts random passwords outside dev and tests ([#358](https://github.com/team120/Universiteams/issues/358)) ([5a68aaa](https://github.com/team120/Universiteams/commit/5a68aaa27fde97e872a0d58e578a07deb6d68908))
+
 ## [1.17.1](https://github.com/team120/Universiteams/compare/v1.17.0...v1.17.1) (2026-12-10)
 
 
