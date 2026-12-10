@@ -1,6 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { Seed } from '../../src/database/seed';
+import { Seed, seedOptions } from '../../src/database/seed';
 import { Institution } from '../../src/institution/institution.entity';
 import { projectSummary } from '../../src/project/project.summary';
 import { Project } from '../../src/project/project.entity';
@@ -31,8 +31,9 @@ describe('seed removeSeedDbData e2e', () => {
   afterEach(async () => {
     const seed = new Seed(conn);
 
+    // Restore what the SeedDb migration seeded, which the other suites log in to
     await seed.removeSeedDbData();
-    await seed.seedDbData();
+    await seed.seedDbData(seedOptions(process.env.NODE_ENV));
     await app.close();
   });
 
