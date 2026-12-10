@@ -4,6 +4,7 @@ alerts.json: Terraform applies both.
 
     python3 terraform/grafana/dashboards.py vendor   # rewrite the vendored dashboards
     python3 terraform/grafana/dashboards.py check    # what CI runs
+    python3 terraform/grafana/dashboards.py rules    # alerts.json for promtool's tests
 
 `vendor` downloads each upstream dashboard in UPSTREAMS at its pinned commit and adapts it
 to this stack. To change a vendored dashboard, change its entry here and run `vendor`:
@@ -23,6 +24,9 @@ It also fails when an alert in alerts.json:
   is OK, so it never fires;
 - links to a section that docs/runbooks.md doesn't have.
 
+`rules` writes alerts.json as a Prometheus rule file, tests/alerts.rules.json (gitignored),
+for promtool's tests in tests/alerts.promtest.yml: whether each query fires when it should.
+
 Standard library only, so CI runs it with the runner's Python. Its unit tests are in
 tests/test_dashboards.py; `make dashboards-check` runs them and `check`.
 """
@@ -41,6 +45,8 @@ DASHBOARDS = HERE / "dashboards"
 LICENSES = DASHBOARDS / "licenses"
 ALLOY_CONFIG = HERE.parent.parent / "alloy" / "config.alloy"
 ALERTS = HERE / "alerts.json"
+PROMETHEUS_RULES = HERE / "tests" / "alerts.rules.json"
+ENV = "prod"  # alerting.tf's local.env
 RUNBOOKS = HERE.parent.parent / "docs" / "runbooks.md"
 
 # Panels reach their data sources through the dashboard's variables, which default to a
@@ -168,7 +174,13 @@ def main() -> int:
         return check()
     if command == "check":
         return check()
-    print(__doc__.strip().splitlines()[2], file=sys.stderr)
+    if command == "rules":
+        rules = prometheus_rules(json.loads(ALERTS.read_text()))
+        PROMETHEUS_RULES.write_text(json.dumps(rules, indent=2) + "\n")
+        print(f"wrote {PROMETHEUS_RULES.relative_to(HERE)}")
+        return 0
+    usage = [line.strip() for line in __doc__.splitlines() if line.startswith("    python3")]
+    print("usage:", *usage, sep="\n  ", file=sys.stderr)
     return 2
 
 
@@ -472,6 +484,27 @@ def check_alerts(alerts: dict, kept: re.Pattern, anchors: set[str]) -> list[str]
         if alert.get("datasource") != USAGE_DATASOURCE:
             problems += [f"{name}: {problem}" for problem in check_promql(alert.get("query", ""), kept)]
     return problems
+
+
+def prometheus_rules(alerts: dict) -> dict:
+    """alerts.json as alerting.tf applies it, in Prometheus's rule format (JSON is YAML).
+
+    Grafana fires when C, the threshold on A, holds; Prometheus fires when the expression
+    returns a series, so the threshold becomes a comparison. The annotations are left out:
+    they're Grafana templates, which Prometheus doesn't render the same way.
+    """
+    rules = []
+    for alert in alerts.values():
+        comparison = f"> {alert['above']}" if "above" in alert else f"< {alert['below']}"
+        rules.append(
+            {
+                "alert": alert["title"],
+                "expr": f"({alert['query'].replace('$env', ENV)}) {comparison}",
+                "for": alert["for"],
+                "labels": {"severity": alert["severity"], "env": ENV},
+            }
+        )
+    return {"groups": [{"name": "universiteams", "interval": "1m", "rules": rules}]}
 
 
 def runbook_anchors(path: Path = RUNBOOKS) -> set[str]:

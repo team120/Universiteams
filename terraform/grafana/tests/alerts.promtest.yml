@@ -1,0 +1,239 @@
+# promtool's tests of the alerts in alerts.json: whether each query fires when it should, and
+# stays quiet when it shouldn't. dashboards.py rules writes alerts.rules.json from alerts.json,
+# as alerting.tf applies it; make dashboards-check runs both, as CI does.
+#
+# Prometheus evaluates the rules every minute, as Grafana does. The alerts' annotations aren't
+# tested: they're Grafana templates.
+
+rule_files:
+  - alerts.rules.json
+
+evaluation_interval: 1m
+
+tests:
+  - name: telemetry stops
+    interval: 1m
+    input_series:
+      - series: 'up{env="prod", job="integrations/unix"}'
+        values: "1x10"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: Production sends no telemetry
+      # The last sample was at 10m: absent from 15m, firing 5m later.
+      - eval_time: 21m
+        alertname: Production sends no telemetry
+        exp_alerts:
+          - exp_labels: { env: prod, severity: critical }
+      # Without metrics, no backup is recorded either: that alert stays quiet.
+      - eval_time: 60m
+        alertname: No backup in 26 hours
+
+  - name: postgres goes down
+    interval: 1m
+    input_series:
+      - series: 'pg_up{env="prod"}'
+        values: "1x5 0x10"
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: Postgres is down
+      - eval_time: 9m
+        alertname: Postgres is down
+        exp_alerts:
+          - exp_labels: { env: prod, severity: critical }
+
+  - name: many server errors
+    interval: 1m
+    input_series:
+      - series: 'traefik_service_requests_total{env="prod", service="app@docker", code="200"}'
+        values: "0+1x40"
+      - series: 'traefik_service_requests_total{env="prod", service="app@docker", code="502"}'
+        values: "0+1x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: API answers with server errors
+        exp_alerts:
+          - exp_labels: { env: prod, severity: critical }
+
+  - name: too few server errors to count, at low traffic
+    interval: 1m
+    input_series:
+      - series: 'traefik_service_requests_total{env="prod", service="app@docker", code="200"}'
+        values: "0+0.2x40"
+      - series: 'traefik_service_requests_total{env="prod", service="app@docker", code="500"}'
+        values: "0+0.1x40"
+    alert_rule_test:
+      # A third of the responses are 5xx, but only about one in 10 minutes.
+      - eval_time: 30m
+        alertname: API answers with server errors
+
+  - name: server errors below the ratio
+    interval: 1m
+    input_series:
+      - series: 'traefik_service_requests_total{env="prod", service="app@docker", code="200"}'
+        values: "0+100x40"
+      - series: 'traefik_service_requests_total{env="prod", service="app@docker", code="500"}'
+        values: "0+1x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: API answers with server errors
+
+  - name: slow responses
+    interval: 1m
+    input_series:
+      - series: 'traefik_service_request_duration_seconds_bucket{env="prod", service="app@docker", le="0.1"}'
+        values: "0x40"
+      - series: 'traefik_service_request_duration_seconds_bucket{env="prod", service="app@docker", le="1.2"}'
+        values: "0x40"
+      - series: 'traefik_service_request_duration_seconds_bucket{env="prod", service="app@docker", le="5"}'
+        values: "0+2x40"
+      - series: 'traefik_service_request_duration_seconds_bucket{env="prod", service="app@docker", le="+Inf"}'
+        values: "0+2x40"
+      - series: 'traefik_service_requests_total{env="prod", service="app@docker", code="200"}'
+        values: "0+2x40"
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: API responses are slow
+        exp_alerts:
+          - exp_labels: { env: prod, severity: warning }
+
+  - name: slow responses, at low traffic
+    interval: 1m
+    input_series:
+      - series: 'traefik_service_request_duration_seconds_bucket{env="prod", service="app@docker", le="0.1"}'
+        values: "0x40"
+      - series: 'traefik_service_request_duration_seconds_bucket{env="prod", service="app@docker", le="1.2"}'
+        values: "0x40"
+      - series: 'traefik_service_request_duration_seconds_bucket{env="prod", service="app@docker", le="5"}'
+        values: "0+0.2x40"
+      - series: 'traefik_service_request_duration_seconds_bucket{env="prod", service="app@docker", le="+Inf"}'
+        values: "0+0.2x40"
+      - series: 'traefik_service_requests_total{env="prod", service="app@docker", code="200"}'
+        values: "0+0.2x40"
+    alert_rule_test:
+      # About 3 requests in 15 minutes: too few for a p95.
+      - eval_time: 35m
+        alertname: API responses are slow
+
+  - name: the boot volume fills up, the data volume doesn't
+    interval: 1m
+    input_series:
+      - series: 'node_filesystem_avail_bytes{env="prod", mountpoint="/"}'
+        values: "10x30"
+      - series: 'node_filesystem_size_bytes{env="prod", mountpoint="/"}'
+        values: "100x30"
+      - series: 'node_filesystem_avail_bytes{env="prod", mountpoint="/srv/data"}'
+        values: "90x30"
+      - series: 'node_filesystem_size_bytes{env="prod", mountpoint="/srv/data"}'
+        values: "100x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: Boot volume almost full
+        exp_alerts:
+          - exp_labels: { env: prod, severity: critical }
+      - eval_time: 20m
+        alertname: Data volume almost full
+
+  # time() is the test's time: these start on 2026-12-01 (1796083200), as production's
+  # clock would.
+  - name: yesterday's backup
+    interval: 1m
+    start_timestamp: 1796083200
+    input_series:
+      - series: 'universiteams_backup_last_success_timestamp_seconds{env="prod"}'
+        values: "1796000000x40" # 23h 8m before the start
+      - series: 'up{env="prod", job="integrations/unix"}'
+        values: "1x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: No backup in 26 hours
+
+  - name: a backup more than 26 hours old
+    interval: 1m
+    start_timestamp: 1796083200
+    input_series:
+      - series: 'universiteams_backup_last_success_timestamp_seconds{env="prod"}'
+        values: "1795980000x40" # 28h 40m before the start
+      - series: 'up{env="prod", job="integrations/unix"}'
+        values: "1x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: No backup in 26 hours
+        exp_alerts:
+          - exp_labels: { env: prod, severity: critical }
+
+  - name: no backup recorded while the host reports
+    interval: 1m
+    start_timestamp: 1796083200
+    input_series:
+      - series: 'up{env="prod", job="integrations/unix"}'
+        values: "1x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: No backup in 26 hours
+        exp_alerts:
+          - exp_labels: { env: prod, severity: critical }
+
+  - name: a container restarts
+    interval: 1m
+    input_series:
+      - series: 'container_start_time_seconds{env="prod", service="app", id="/system.slice/docker-a.scope"}'
+        values: "100x10 700x30"
+    alert_rule_test:
+      - eval_time: 13m
+        alertname: A container restarted
+        exp_alerts:
+          - exp_labels: { env: prod, severity: warning, service: app }
+      # 15 minutes after the restart, the alert resolves.
+      - eval_time: 30m
+        alertname: A container restarted
+
+  - name: a deploy recreates a container
+    interval: 1m
+    input_series:
+      - series: 'container_start_time_seconds{env="prod", service="app", id="/system.slice/docker-a.scope"}'
+        values: "100x10 stale"
+      - series: 'container_start_time_seconds{env="prod", service="app", id="/system.slice/docker-b.scope"}'
+        values: "_x11 700x29"
+    alert_rule_test:
+      - eval_time: 13m
+        alertname: A container restarted
+
+  - name: a container runs out of memory
+    interval: 1m
+    input_series:
+      - series: 'container_oom_events_total{env="prod", service="redis", id="/system.slice/docker-r.scope"}'
+        values: "0x10 1x20"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: A container ran out of memory
+      - eval_time: 13m
+        alertname: A container ran out of memory
+        exp_alerts:
+          - exp_labels: { env: prod, severity: warning, service: redis }
+
+  - name: logs on course past 80% of the free tier
+    interval: 1m
+    input_series:
+      # 16 kB/s is 41.5 GB in 30 days: 83% of 50 GB.
+      - series: 'grafanacloud_logs_instance_bytes_received_per_second{stack_id="1"}'
+        values: "16000x90"
+      - series: 'grafanacloud_org_logs_included_usage{org_id="1"}'
+        values: "50x90"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: Logs near the free tier's limit
+      - eval_time: 70m
+        alertname: Logs near the free tier's limit
+        exp_alerts:
+          - exp_labels: { env: prod, severity: warning }
+
+  - name: production's logs today
+    interval: 1m
+    input_series:
+      - series: 'grafanacloud_logs_instance_bytes_received_per_second{stack_id="1"}'
+        values: "7.5x90"
+      - series: 'grafanacloud_org_logs_included_usage{org_id="1"}'
+        values: "50x90"
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: Logs near the free tier's limit

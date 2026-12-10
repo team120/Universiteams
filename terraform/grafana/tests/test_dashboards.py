@@ -315,5 +315,39 @@ class RunbookAnchorsTest(unittest.TestCase):
                 self.assertIn(alert["runbook"], anchors)
 
 
+class PrometheusRulesTest(unittest.TestCase):
+    def test_writes_each_alert_as_alerting_tf_applies_it(self):
+        usage = {**ALERT, "title": "Logs", "query": "max(x) / max(y)", "above": 0.8, "for": "1h"}
+        del usage["below"]
+        rules = dashboards.prometheus_rules({"postgres-down": ALERT, "logs": usage})
+        self.assertEqual(
+            rules["groups"][0]["rules"],
+            [
+                {
+                    "alert": "Postgres is down",
+                    "expr": '(max(pg_up{env="prod"})) < 1',
+                    "for": "2m",
+                    "labels": {"severity": "critical", "env": "prod"},
+                },
+                {
+                    "alert": "Logs",
+                    "expr": "(max(x) / max(y)) > 0.8",
+                    "for": "1h",
+                    "labels": {"severity": "critical", "env": "prod"},
+                },
+            ],
+        )
+
+    def test_every_promtool_test_names_an_alert(self):
+        # promtool passes a test of an alert that doesn't exist: it expects no alerts, and gets none.
+        titles = {alert["title"] for alert in dashboards.json.loads(dashboards.ALERTS.read_text()).values()}
+        tests = (Path(__file__).parent / "alerts.promtest.yml").read_text()
+        names = re.findall(r"^\s*alertname:\s*(.+?)\s*$", tests, re.M)
+        self.assertTrue(names)
+        for name in names:
+            with self.subTest(alertname=name):
+                self.assertIn(name, titles)
+
+
 if __name__ == "__main__":
     unittest.main()

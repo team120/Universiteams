@@ -90,7 +90,8 @@ jobs:
 
   # Checks alloy/config.alloy with the Alloy that docker-compose.prod.yml runs: its
   # formatting, and every component's arguments. Then that the Grafana dashboards and alerts
-  # query only metrics its keep-list sends (terraform/grafana/dashboards/README.md).
+  # query only metrics its keep-list sends (terraform/grafana/dashboards/README.md), and
+  # promtool's tests of the alerts, with the Prometheus that docker-compose.obs.yml runs.
   alloy:
     runs-on: ubuntu-latest
     steps:
@@ -105,6 +106,11 @@ jobs:
         run: python3 -B -m unittest discover -s terraform/grafana/tests
       - name: Check the dashboards and alerts
         run: python3 -B terraform/grafana/dashboards.py check
+      - name: Test the alerts
+        run: |
+          python3 -B terraform/grafana/dashboards.py rules
+          docker run --rm -v "$PWD/terraform/grafana/tests:/tests:ro" --entrypoint promtool \
+            "$(yq '.services.prometheus.image' docker-compose.obs.yml)" test rules /tests/alerts.promtest.yml
 
   # Lints ansible/ with ansible-lint's production profile, against the pinned collections.
   ansible-lint:
