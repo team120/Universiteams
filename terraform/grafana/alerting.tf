@@ -136,9 +136,10 @@ resource "grafana_apps_rules_alertrule_v1beta1" "this" {
   }
 
   spec {
-    title                           = each.value.title
-    for                             = each.value.for
-    no_data_state                   = "OK"
+    title = each.value.title
+    for   = each.value.for
+    # Spelled as the API wants: it refuses "OK", which the provider's docs give.
+    no_data_state                   = "Ok"
     exec_err_state                  = "Error"
     missing_series_evals_to_resolve = 1
 

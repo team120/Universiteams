@@ -184,8 +184,20 @@ run "every_alert_rule_is_routed" {
     condition = alltrue([
       for rule in grafana_apps_rules_alertrule_v1beta1.this :
       startswith(rule.spec.annotations.runbook_url, "https://github.com/team120/Universiteams/blob/main/docs/runbooks.md#") &&
-      rule.spec.no_data_state == "OK"
+      rule.spec.no_data_state == "Ok"
     ])
-    error_message = "Every rule must link its runbook, and treat no data as OK: production-sends-no-telemetry covers missing metrics."
+    error_message = "Every rule must link its runbook, and treat no data as Ok: production-sends-no-telemetry covers missing metrics."
+  }
+
+  # The values the stack's API accepts (its OpenAPI schema's AlertRuleNoDataState and
+  # AlertRuleExecErrState): the mocked provider takes any string, and the provider's docs
+  # spell Ok as OK, which the API refuses.
+  assert {
+    condition = alltrue([
+      for rule in grafana_apps_rules_alertrule_v1beta1.this :
+      contains(["NoData", "Ok", "Alerting", "KeepLast"], rule.spec.no_data_state) &&
+      contains(["Error", "Ok", "Alerting", "KeepLast"], rule.spec.exec_err_state)
+    ])
+    error_message = "A rule's no_data_state and exec_err_state must be values Grafana's API accepts, spelled as it spells them."
   }
 }
