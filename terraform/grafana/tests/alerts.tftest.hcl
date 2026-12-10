@@ -156,7 +156,7 @@ run "every_alert_rule_is_routed" {
     error_message = "Every rule's severity must have a route in the notification policy, and its env must be prod."
   }
 
-  # promtool tests alerts.json's expressions with $env set to prod (dashboards.py rules), so
+  # promtool tests alerts.json's expressions with $env set to prod (dashboards.py test-alerts), so
   # Grafana must run exactly those.
   assert {
     condition = alltrue([

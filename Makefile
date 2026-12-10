@@ -50,8 +50,6 @@ prod: build-prod
 # The prod stack with Alloy, shipping to the local Prometheus, Loki and Grafana of
 # docker-compose.obs.yml instead of Grafana Cloud.
 OBS_COMPOSE = $(PROD_COMPOSE) -f docker-compose.obs.yml --profile observability
-# The local stack's Prometheus, whose promtool tests the alerts (dashboards-check).
-PROMETHEUS_IMAGE = $(shell awk '/image: prom\/prometheus:/ { print $$2 }' docker-compose.obs.yml)
 
 .PHONY: obs
 ## obs:   Run the prod stack with Alloy shipping to a local Grafana (localhost:3001), to try alloy/config.alloy
@@ -76,9 +74,7 @@ dashboards:
 dashboards-check:
 	$(PYTHON) -B -m unittest discover -s terraform/grafana/tests
 	$(PYTHON) -B terraform/grafana/dashboards.py check
-	$(PYTHON) -B terraform/grafana/dashboards.py rules
-	docker run --rm -v "$(CURDIR)/terraform/grafana/tests:/tests:ro" --entrypoint promtool \
-		$(PROMETHEUS_IMAGE) test rules /tests/alerts.promtest.yml
+	$(PYTHON) -B terraform/grafana/dashboards.py test-alerts
 
 ## down-dv: Tear down dev environment without deleting data volumes
 down-dv:

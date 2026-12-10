@@ -1,7 +1,8 @@
 # promtool's tests of the alerts in alerts.json: whether each expression fires when it should,
 # and stays quiet when it shouldn't. Grafana runs the same expressions as Prometheus rules
-# (alerting.tf): dashboards.py rules only writes them in Prometheus's rule format, with $env
-# set to prod, to alerts.rules.json. make dashboards-check runs both, as CI does.
+# (alerting.tf). dashboards.py test-alerts runs these tests, as make dashboards-check and CI
+# do: it writes the expressions in Prometheus's rule format, with $env set to prod, as
+# alerts.rules.json next to a copy of this file in a temporary directory.
 #
 # Prometheus evaluates the rules every minute, as Grafana does. The alerts' annotations aren't
 # tested: they're Grafana templates.

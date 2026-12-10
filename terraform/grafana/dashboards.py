@@ -4,7 +4,7 @@ alerts.json: Terraform applies both.
 
     python3 terraform/grafana/dashboards.py vendor   # rewrite the vendored dashboards
     python3 terraform/grafana/dashboards.py check    # what CI runs
-    python3 terraform/grafana/dashboards.py rules    # alerts.json for promtool's tests
+    python3 terraform/grafana/dashboards.py test-alerts   # promtool's tests, in Docker
 
 `vendor` downloads each upstream dashboard in UPSTREAMS at its pinned commit and adapts it
 to this stack. To change a vendored dashboard, change its entry here and run `vendor`:
@@ -24,19 +24,24 @@ It also fails when an alert in alerts.json:
   is OK, so the alert would never fire;
 - links to a section that docs/runbooks.md doesn't have.
 
-`rules` writes alerts.json as a Prometheus rule file, tests/alerts.rules.json (gitignored),
-for promtool's tests in tests/alerts.promtest.yml: whether each alert fires when it should.
-The expressions are the ones Grafana runs: alerting.tf applies them as Prometheus rules.
+`test-alerts` runs promtool's tests in tests/alerts.promtest.yml, whether each alert fires
+when it should, with the Prometheus image that docker-compose.obs.yml pins. It writes
+alerts.json as a Prometheus rule file, with $env set as alerting.tf sets it, next to a copy
+of the tests in a temporary directory, which it removes after. The expressions are the
+ones Grafana runs: alerting.tf applies them as Prometheus rules.
 
 Standard library only, so CI runs it with the runner's Python. Its unit tests are in
-tests/test_dashboards.py; `make dashboards-check` runs them and `check`.
+tests/test_dashboards.py; `make dashboards-check` runs them, `check` and `test-alerts`.
 """
 
 from __future__ import annotations
 
 import json
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -46,7 +51,8 @@ DASHBOARDS = HERE / "dashboards"
 LICENSES = DASHBOARDS / "licenses"
 ALLOY_CONFIG = HERE.parent.parent / "alloy" / "config.alloy"
 ALERTS = HERE / "alerts.json"
-PROMETHEUS_RULES = HERE / "tests" / "alerts.rules.json"
+PROMTOOL_TESTS = HERE / "tests" / "alerts.promtest.yml"  # its rule_files: alerts.rules.json
+OBSERVABILITY_COMPOSE = HERE.parent.parent / "docker-compose.obs.yml"
 ENV = "prod"  # alerting.tf's local.env
 RUNBOOKS = HERE.parent.parent / "docs" / "runbooks.md"
 
@@ -175,11 +181,8 @@ def main() -> int:
         return check()
     if command == "check":
         return check()
-    if command == "rules":
-        rules = prometheus_rules(json.loads(ALERTS.read_text()))
-        PROMETHEUS_RULES.write_text(json.dumps(rules, indent=2) + "\n")
-        print(f"wrote {PROMETHEUS_RULES.relative_to(HERE)}")
-        return 0
+    if command == "test-alerts":
+        return test_alerts()
     usage = [line.strip() for line in __doc__.splitlines() if line.startswith("    python3")]
     print("usage:", *usage, sep="\n  ", file=sys.stderr)
     return 2
@@ -497,6 +500,24 @@ def prometheus_rules(alerts: dict) -> dict:
         for alert in alerts.values()
     ]
     return {"groups": [{"name": "universiteams", "interval": "1m", "rules": rules}]}
+
+
+def test_alerts() -> int:
+    rules = prometheus_rules(json.loads(ALERTS.read_text()))
+    with tempfile.TemporaryDirectory() as directory:
+        (Path(directory) / "alerts.rules.json").write_text(json.dumps(rules, indent=2))
+        shutil.copy(PROMTOOL_TESTS, directory)
+        promtool = ["--entrypoint", "promtool", prometheus_image(), "test", "rules"]
+        command = ["docker", "run", "--rm", "-v", f"{directory}:/tests:ro", *promtool]
+        return subprocess.run([*command, f"/tests/{PROMTOOL_TESTS.name}"]).returncode
+
+
+def prometheus_image(compose: Path = OBSERVABILITY_COMPOSE) -> str:
+    """The Prometheus image the local observability stack pins."""
+    match = re.search(r"^\s*image:\s*(prom/prometheus:\S+)\s*$", compose.read_text(), re.M)
+    if not match:
+        raise SystemExit(f"no prom/prometheus image in {compose}")
+    return match.group(1)
 
 
 def runbook_anchors(path: Path = RUNBOOKS) -> set[str]:
