@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.17.0](https://github.com/team120/Universiteams/compare/v1.16.0...v1.17.0) (2026-12-10)
+
+
+### Features
+
+* **infra:** alert on telemetry, Postgres, Redis, API errors, disks, backups and usage ([#339](https://github.com/team120/Universiteams/issues/339)) ([7b7fa26](https://github.com/team120/Universiteams/commit/7b7fa264925e34d2d506d00d72e97a1e749dfb61))
+
+
+### Fixes
+
+* **infra:** spell the alert rules' no-data state as Grafana's API accepts ([#341](https://github.com/team120/Universiteams/issues/341)) ([7bc9c99](https://github.com/team120/Universiteams/commit/7bc9c992e52bc2b68f87012d65470e156ab20aad))
+
 ## [1.16.0](https://github.com/team120/Universiteams/compare/v1.15.1...v1.16.0) (2026-12-10)
 
 
