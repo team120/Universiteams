@@ -327,6 +327,15 @@ class PrometheusRulesTest(unittest.TestCase):
             ],
         )
 
+    def test_reads_the_prometheus_image_the_observability_stack_pins(self):
+        with tempfile.TemporaryDirectory() as directory:
+            compose = Path(directory) / "docker-compose.obs.yml"
+            compose.write_text("services:\n  loki:\n    image: grafana/loki:3\n  prometheus:\n    image: prom/prometheus:v3.16.0\n")
+            self.assertEqual(dashboards.prometheus_image(compose), "prom/prometheus:v3.16.0")
+            compose.write_text("services:\n  loki:\n    image: grafana/loki:3\n")
+            with self.assertRaises(SystemExit):
+                dashboards.prometheus_image(compose)
+
     def test_every_promtool_test_names_an_alert(self):
         # promtool passes a test of an alert that doesn't exist: it expects no alerts, and gets none.
         titles = {alert["title"] for alert in dashboards.json.loads(dashboards.ALERTS.read_text()).values()}
