@@ -21,6 +21,74 @@ run "valid_channels_plan" {
   command = plan
 }
 
+run "alerts_are_routed_by_severity" {
+  command = apply
+
+  assert {
+    condition     = grafana_notification_policy.this.contact_point == grafana_apps_notifications_receiver_v1beta1.telegram.spec.title
+    error_message = "An alert without a severity must go to Telegram."
+  }
+
+  assert {
+    condition = [
+      for policy in grafana_notification_policy.this.policy : policy.contact_point
+      if anytrue([for m in policy.matcher : m.label == "severity" && m.match == "=" && m.value == "critical"])
+    ] == [grafana_apps_notifications_receiver_v1beta1.telegram_and_email.spec.title]
+    error_message = "Critical alerts must go to Telegram and email."
+  }
+
+  assert {
+    condition = [
+      for policy in grafana_notification_policy.this.policy : policy.contact_point
+      if anytrue([for m in policy.matcher : m.label == "severity" && m.match == "=" && m.value == "warning"])
+    ] == [grafana_apps_notifications_receiver_v1beta1.telegram_silent.spec.title]
+    error_message = "Warnings must go to the silent Telegram contact point."
+  }
+
+  assert {
+    condition = (
+      length(grafana_apps_notifications_receiver_v1beta1.telegram_and_email.spec.email_v1) == 1 &&
+      grafana_apps_notifications_receiver_v1beta1.telegram_and_email.spec.email_v1[0].addresses == var.alert_emails &&
+      length(grafana_apps_notifications_receiver_v1beta1.telegram_and_email.spec.telegram_v1) == 1
+    )
+    error_message = "The critical contact point must email every address in alert_emails, and post to Telegram too."
+  }
+
+  assert {
+    condition = (
+      grafana_apps_notifications_receiver_v1beta1.telegram_silent.spec.telegram_v1[0].disable_notifications &&
+      !coalesce(grafana_apps_notifications_receiver_v1beta1.telegram.spec.telegram_v1[0].disable_notifications, false) &&
+      !coalesce(grafana_apps_notifications_receiver_v1beta1.telegram_and_email.spec.telegram_v1[0].disable_notifications, false)
+    )
+    error_message = "Only the warnings' Telegram contact point may post silently."
+  }
+
+  assert {
+    condition = alltrue([
+      for receiver in [
+        grafana_apps_notifications_receiver_v1beta1.telegram,
+        grafana_apps_notifications_receiver_v1beta1.telegram_silent,
+        grafana_apps_notifications_receiver_v1beta1.telegram_and_email,
+      ] :
+      nonsensitive(receiver.spec.telegram_v1[0].token == var.telegram_bot_token) &&
+      receiver.spec.telegram_v1[0].chat_id == var.telegram_chat_id
+    ])
+    error_message = "Every Telegram integration must use the bot token and chat ID from the variables."
+  }
+
+  assert {
+    condition = length(distinct(flatten([
+      for receiver in [
+        grafana_apps_notifications_receiver_v1beta1.telegram,
+        grafana_apps_notifications_receiver_v1beta1.telegram_silent,
+        grafana_apps_notifications_receiver_v1beta1.telegram_and_email,
+      ] :
+      concat([for i in receiver.spec.telegram_v1 : i.uid], [for i in receiver.spec.email_v1 : i.uid])
+    ]))) == 4
+    error_message = "Each integration needs a uid of its own: Grafana requires them unique across contact points."
+  }
+}
+
 run "a_person_s_chat_id_is_refused" {
   command = plan
 

@@ -7,8 +7,9 @@ So far it creates:
 - `grafana_cloud_access_policy.alloy` and its token, which Alloy uses: they can write metrics and logs to the stack, and nothing else.
 - `grafana_cloud_stack_service_account.terraform` and its token, an **Editor** of the stack's Grafana: Terraform signs in with it to manage what's inside the stack ([`stack.tf`](stack.tf)).
 - The **Universiteams** folder, and a dashboard in it for each JSON file in [`dashboards/`](dashboards/README.md).
+- The Telegram and email contact points, and the notification policy that routes alerts to them by severity ([`alerting.tf`](alerting.tf)).
 
-Alert rules, the Telegram and email contact points and the synthetic checks come next ([#319](https://github.com/team120/Universiteams/issues/319)).
+Alert rules and the synthetic checks come next ([#319](https://github.com/team120/Universiteams/issues/319)).
 
 It's a root module of its own, apart from [`../`](../README.md) (OCI), with its state in the same bucket under another key. The stack is free; nothing here is billed.
 
@@ -43,7 +44,7 @@ A policy created before the dashboards lacks `stack-service-accounts:write`: edi
 
 ## 3. Alert channels (once)
 
-Every alert goes to a Telegram group, and critical ones also go by email. Terraform reads the group and the addresses from `terraform.tfvars` (step 4), and `terraform plan` refuses to run without them. `terraform.tfvars.example` has a line for each.
+Every alert goes to a Telegram group, routed by its `severity` label: a `critical` one also goes by email, and a `warning` arrives without sound. Terraform reads the group and the addresses from `terraform.tfvars` (step 4), and `terraform plan` refuses to run without them. `terraform.tfvars.example` has a line for each.
 
 ### Telegram bot
 
@@ -67,7 +68,7 @@ When some of a group's settings change, Telegram turns the group into a supergro
 
 ### Check them
 
-After the apply that creates the contact points, open **Alerting** → **Contact points** in the stack. Use each contact point's **Test** button, and check that the message reaches the group and the email reaches every address.
+After the apply that creates the contact points, open **Alerting** → **Notification configuration** → **Contact points** in the stack. Open each of the three and use **Test**: `Telegram` and `Telegram and email` post to the group with sound, `Telegram, silent` without, and `Telegram and email` also mails every address in `alert_emails`.
 
 ## 4. Init
 
@@ -88,20 +89,21 @@ Both files are gitignored.
 terraform plan
 ```
 
-On a new stack, the first plan adds 11 resources:
+On a new stack, the first plan adds 15 resources:
 
 - `grafana_cloud_access_policy.alloy`, with the scopes `metrics:write` and `logs:write` on the stack's realm, and its token;
 - Terraform's service account in the stack, and its token;
-- the **Universiteams** folder and its six dashboards.
+- the **Universiteams** folder and its six dashboards;
+- the three contact points and the notification policy.
 
-Production's stack already has Alloy's policy and token, so its plan adds the other 9. Then:
+Later plans add, change or delete only what differs from the stack. Then:
 
 ```bash
 terraform apply
 terraform output dashboards   # each dashboard's URL
 ```
 
-Run it again after merging a change to `dashboards/`. CI doesn't apply this module yet ([#296](https://github.com/team120/Universiteams/issues/296)).
+Run it again after merging a change to this module. CI doesn't apply this module yet ([#296](https://github.com/team120/Universiteams/issues/296)).
 
 On a new stack, the first apply can fail right after creating the folder, with `403 getFolderByUidForbidden` and `Permissions needed: folders:read`. Grafana gives the folder's creator, Terraform's service account, its permissions on the folder a moment after creating it, and the provider reads the folder back at once. The folder is fine, but Terraform marks it tainted, so the next apply would delete and recreate it. Instead:
 
@@ -131,7 +133,8 @@ Then check in the stack's **Explore**: `up{env="prod"}` is 1 for every job, and 
 - **Rotating the monitor password:** set a new `POSTGRES_MONITOR_PASSWORD` and redeploy: the deploy updates the role.
 - **The Telegram bot's token:** if it leaks, send `/revoke` to @BotFather and pick the bot. Put the new token in `terraform.tfvars` and apply: alerts don't reach Telegram until then.
 - **Who gets the alerts:** add or remove people in the Telegram group; for email, change `alert_emails` and apply.
+- **Routing:** Terraform owns the stack's whole notification policy, and its contact points are read-only in the UI: change [`alerting.tf`](alerting.tf) and apply. An apply replaces any policy added by hand.
 - **Terraform's own token:** when it expires or leaks, add a new one to the `Terraform` policy (step 2), delete the old one, and update `terraform.tfvars`.
 - **Terraform's account in the stack:** its token lives only in the Terraform state, without an expiry. To rotate it: `terraform apply -replace=grafana_cloud_stack_service_account_token.terraform`.
 - **Dashboards:** [`dashboards/README.md`](dashboards/README.md) says where each one comes from and how to change one.
-- **Tests:** `terraform test` runs the configuration against a mocked provider: that Alloy's token can only write to this stack, that the outputs give `alloy.env` the right endpoints, that every dashboard lands in the folder under its JSON's uid, that Terraform's account in the stack is an Editor, and that the alert channels' variables refuse a person's chat ID, a malformed bot token and a missing or malformed address. It needs no credentials; CI runs it with `fmt -check` and `validate`, and `make dashboards-check` checks the dashboards' JSON.
+- **Tests:** `terraform test` runs the configuration against a mocked provider: that Alloy's token can only write to this stack, that the outputs give `alloy.env` the right endpoints, that every dashboard lands in the folder under its JSON's uid, that Terraform's account in the stack is an Editor, that alerts reach the contact point for their severity, and that the alert channels' variables refuse a person's chat ID, a malformed bot token and a missing or malformed address. It needs no credentials; CI runs it with `fmt -check` and `validate`, and `make dashboards-check` checks the dashboards' JSON.
