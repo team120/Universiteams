@@ -70,7 +70,7 @@ dashboards:
 	$(PYTHON) -B terraform/grafana/dashboards.py vendor
 
 .PHONY: dashboards-check
-## dashboards-check: Test dashboards.py, then check the Grafana dashboards and that Alloy keeps every metric they query (as CI does)
+## dashboards-check: Test dashboards.py, then check the Grafana dashboards and alerts, and that Alloy keeps every metric they query (as CI does)
 dashboards-check:
 	$(PYTHON) -B -m unittest discover -s terraform/grafana/tests
 	$(PYTHON) -B terraform/grafana/dashboards.py check

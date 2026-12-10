@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Vendors and checks the Grafana dashboards in dashboards/, which Terraform applies.
+"""Vendors and checks the Grafana dashboards in dashboards/, and checks the alerts in
+alerts.json: Terraform applies both.
 
     python3 terraform/grafana/dashboards.py vendor   # rewrite the vendored dashboards
     python3 terraform/grafana/dashboards.py check    # what CI runs
@@ -14,6 +15,13 @@ edits made by hand to its JSON are lost on the next run.
   or without a width or height;
 - has a Prometheus selector that doesn't start with env="$env", or a Loki query without it;
 - queries a metric that alloy/config.alloy doesn't keep, which never reaches Grafana Cloud.
+
+It also fails when an alert in alerts.json:
+- has an id that doesn't make a Grafana uid, a field it doesn't know or lacks one, a
+  severity the notification policy doesn't route, or a title another alert has;
+- has a query that breaks the dashboards' rules above: such an alert has no data, which
+  is OK, so it never fires;
+- links to a section that docs/runbooks.md doesn't have.
 
 Standard library only, so CI runs it with the runner's Python. Its unit tests are in
 tests/test_dashboards.py; `make dashboards-check` runs them and `check`.
@@ -32,6 +40,8 @@ HERE = Path(__file__).resolve().parent
 DASHBOARDS = HERE / "dashboards"
 LICENSES = DASHBOARDS / "licenses"
 ALLOY_CONFIG = HERE.parent.parent / "alloy" / "config.alloy"
+ALERTS = HERE / "alerts.json"
+RUNBOOKS = HERE.parent.parent / "docs" / "runbooks.md"
 
 # Panels reach their data sources through the dashboard's variables, which default to a
 # Grafana Cloud stack's own UIDs; the local Grafana uses the same ones
@@ -355,9 +365,12 @@ def check() -> int:
                 continue
             errors += [f"{name}, {where}: {problem}" for problem in check_promql(query, kept)]
 
+    alerts = json.loads(ALERTS.read_text())
+    errors += [f"alerts.json, {problem}" for problem in check_alerts(alerts, kept, runbook_anchors())]
+
     for error in errors:
         print(error, file=sys.stderr)
-    print(f"checked {len(uids)} dashboards: {len(errors)} problems")
+    print(f"checked {len(uids)} dashboards and {len(alerts)} alerts: {len(errors)} problems")
     return 1 if errors else 0
 
 
@@ -416,6 +429,65 @@ def check_promql(query: str, kept: re.Pattern) -> list[str]:
         if kept.fullmatch(match.group(1)):
             problems.append(f"{match.group(1)} needs braces to take {ENV_MATCHER}")
     return problems
+
+
+ALERT_FIELDS = {"title", "severity", "query", "for", "summary", "runbook"}
+ALERT_OPTIONAL_FIELDS = {"datasource", "above", "below"}
+SEVERITIES = ("critical", "warning")  # alerting.tf's notification policy routes these
+USAGE_DATASOURCE = "grafanacloud-usage"  # Grafana Cloud's own usage metrics: no env, no keep-list
+UID_PREFIX = "universiteams-"
+MAX_UID = 40  # Grafana's limit
+
+
+def check_alerts(alerts: dict, kept: re.Pattern, anchors: set[str]) -> list[str]:
+    problems = []
+    titles: dict[str, str] = {}
+    for name, alert in alerts.items():
+        if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", name) or len(UID_PREFIX + name) > MAX_UID:
+            problems.append(
+                f"{name}: an id is lowercase words joined by hyphens, at most "
+                f"{MAX_UID - len(UID_PREFIX)} characters, to make the uid {UID_PREFIX}<id>"
+            )
+        if missing := ALERT_FIELDS - alert.keys():
+            problems.append(f"{name}: lacks {', '.join(sorted(missing))}")
+        if unknown := alert.keys() - ALERT_FIELDS - ALERT_OPTIONAL_FIELDS:
+            problems.append(f"{name}: alerting.tf doesn't read {', '.join(sorted(unknown))}")
+        thresholds = [alert[key] for key in ("above", "below") if key in alert]
+        if len(thresholds) != 1 or not all(
+            isinstance(t, (int, float)) and not isinstance(t, bool) for t in thresholds
+        ):
+            problems.append(f"{name}: needs a number in either above or below")
+        if alert.get("severity") not in SEVERITIES:
+            problems.append(f"{name}: severity must be {' or '.join(SEVERITIES)}")
+        if not re.fullmatch(r"[1-9]\d*[smh]", str(alert.get("for", ""))):
+            problems.append(f"{name}: for is a positive duration such as 1m or 1h")
+        title = alert.get("title", "")
+        if title in titles:
+            problems.append(f"{name}: has {titles[title]}'s title")
+        titles[title] = name
+        if alert.get("runbook") not in anchors:
+            problems.append(f"{name}: docs/runbooks.md has no section #{alert.get('runbook')}")
+        if "datasource" in alert and alert["datasource"] != USAGE_DATASOURCE:
+            problems.append(f"{name}: the only other datasource is {USAGE_DATASOURCE}")
+        if alert.get("datasource") != USAGE_DATASOURCE:
+            problems += [f"{name}: {problem}" for problem in check_promql(alert.get("query", ""), kept)]
+    return problems
+
+
+def runbook_anchors(path: Path = RUNBOOKS) -> set[str]:
+    """The anchors GitHub gives the headings of a Markdown file, code blocks aside."""
+    anchors, in_code = set(), False
+    for line in path.read_text().splitlines():
+        if line.startswith("```"):
+            in_code = not in_code
+        elif not in_code and (match := re.match(r"#+\s+(.*)", line)):
+            anchors.add(anchor(match.group(1)))
+    return anchors
+
+
+def anchor(heading: str) -> str:
+    """GitHub's anchor for a heading: lowercase, punctuation dropped, spaces as hyphens."""
+    return re.sub(r"[^\w\- ]", "", heading.strip().lower()).replace(" ", "-")
 
 
 def kept_metrics() -> re.Pattern:

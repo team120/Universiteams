@@ -1,5 +1,6 @@
-# Where alerts go: every alert to the Telegram group, critical ones also by email (README,
-# step 3). The contact points are read-only in Grafana's UI; change them here.
+# The alerts, from alerts.json (at the end), and where they go: every alert to the Telegram
+# group, critical ones also by email (README, step 3). All of it is read-only in Grafana's
+# UI; change it here.
 #
 # An integration's uid must be unique across all of the stack's contact points.
 
@@ -96,5 +97,76 @@ resource "grafana_notification_policy" "this" {
       value = "warning"
     }
     contact_point = grafana_apps_notifications_receiver_v1beta1.telegram_silent.spec.title
+  }
+}
+
+locals {
+  # The environment the alerts watch: their queries' $env, as in the dashboards.
+  env = "prod"
+
+  # alerts.json by id, each with one shape; docs/runbooks.md has a section for each.
+  alerts = {
+    for id, alert in jsondecode(file("${path.module}/alerts.json")) : id => {
+      title      = alert.title
+      severity   = alert.severity
+      datasource = try(alert.datasource, "grafanacloud-prom")
+      query      = replace(alert.query, "$env", local.env)
+      threshold  = can(alert.above) ? { type = "gt", value = alert.above } : { type = "lt", value = alert.below }
+      for        = alert.for
+      summary    = alert.summary
+      runbook    = "https://github.com/team120/Universiteams/blob/main/docs/runbooks.md#${alert.runbook}"
+    }
+  }
+}
+
+# Each alert queries A, the value its annotations show, and fires on C, a threshold on A.
+# No data means OK: production-sends-no-telemetry is the alert for missing metrics.
+# Read-only in Grafana's UI: change alerts.json instead (dashboards.py check checks it).
+resource "grafana_apps_rules_alertrule_v1beta1" "this" {
+  provider = grafana.stack
+  for_each = local.alerts
+
+  metadata {
+    uid        = "universiteams-${each.key}"
+    folder_uid = grafana_folder.universiteams.uid
+  }
+
+  spec {
+    title          = each.value.title
+    for            = each.value.for
+    no_data_state  = "OK"
+    exec_err_state = "Error"
+
+    labels = {
+      severity = each.value.severity
+      env      = local.env
+    }
+
+    annotations = {
+      summary     = each.value.summary
+      runbook_url = each.value.runbook
+    }
+
+    trigger {
+      interval = "1m"
+    }
+
+    expressions = {
+      A = {
+        datasource_uid      = each.value.datasource
+        relative_time_range = { from = "10m", to = "0s" }
+        model               = jsonencode({ refId = "A", expr = each.value.query, instant = true, range = false })
+      }
+      C = {
+        datasource_uid = "__expr__"
+        source         = true
+        model = jsonencode({
+          refId      = "C"
+          type       = "threshold"
+          expression = "A"
+          conditions = [{ evaluator = { type = each.value.threshold.type, params = [each.value.threshold.value] } }]
+        })
+      }
+    }
   }
 }

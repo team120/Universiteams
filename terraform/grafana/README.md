@@ -8,8 +8,9 @@ So far it creates:
 - `grafana_cloud_stack_service_account.terraform` and its token, an **Editor** of the stack's Grafana: Terraform signs in with it to manage what's inside the stack ([`stack.tf`](stack.tf)).
 - The **Universiteams** folder, and a dashboard in it for each JSON file in [`dashboards/`](dashboards/README.md).
 - The Telegram and email contact points, and the notification policy that routes alerts to them by severity ([`alerting.tf`](alerting.tf)).
+- An alert rule for each alert in [`alerts.json`](alerts.json), in the Universiteams folder. [`docs/runbooks.md`](../../docs/runbooks.md) says what to do when each one fires.
 
-Alert rules and the synthetic checks come next ([#319](https://github.com/team120/Universiteams/issues/319)).
+The synthetic checks come next ([#319](https://github.com/team120/Universiteams/issues/319)).
 
 It's a root module of its own, apart from [`../`](../README.md) (OCI), with its state in the same bucket under another key. The stack is free; nothing here is billed.
 
@@ -90,12 +91,13 @@ terraform init -backend-config=backend.hcl
 terraform plan
 ```
 
-On a new stack, the first plan adds 15 resources:
+On a new stack, the first plan adds 29 resources:
 
 - `grafana_cloud_access_policy.alloy`, with the scopes `metrics:write` and `logs:write` on the stack's realm, and its token;
 - Terraform's service account in the stack, and its token;
 - the **Universiteams** folder and its six dashboards;
-- the three contact points and the notification policy.
+- the three contact points and the notification policy;
+- the 14 alert rules.
 
 Later plans add, change or delete only what differs from the stack. Then:
 
@@ -138,4 +140,5 @@ Then check in the stack's **Explore**: `up{env="prod"}` is 1 for every job, and 
 - **Terraform's own token:** when it expires or leaks, add a new one to the `Terraform` policy (step 2), delete the old one, and update `terraform.tfvars`.
 - **Terraform's account in the stack:** its token lives only in the Terraform state, without an expiry. To rotate it: `terraform apply -replace=grafana_cloud_stack_service_account_token.terraform`.
 - **Dashboards:** [`dashboards/README.md`](dashboards/README.md) says where each one comes from and how to change one.
-- **Tests:** `terraform test` runs the configuration against a mocked provider: that Alloy's token can only write to this stack, that the outputs give `alloy.env` the right endpoints, that every dashboard lands in the folder under its JSON's uid, that Terraform's account in the stack is an Editor, that alerts reach the contact point for their severity, and that the alert channels' variables refuse a person's chat ID, a malformed bot token and a missing or malformed address. It needs no credentials; CI runs it with `fmt -check` and `validate`, and `make dashboards-check` checks the dashboards' JSON.
+- **Alerts:** each entry of [`alerts.json`](alerts.json) becomes a rule that queries `query` every minute and fires when the result stays `above` or `below` its threshold for `for`. Write the query like a dashboard's, with `env="$env"` first in every selector: Terraform puts `prod` in its place. `severity` is `critical` or `warning`, which picks the contact point. `summary` is the message, a Grafana template, and `runbook` is the section of [`docs/runbooks.md`](../../docs/runbooks.md) the alert links to: add the section with the alert. `datasource` is only for Grafana Cloud's own usage metrics, `grafanacloud-usage`. No data counts as OK, so a query for a metric that Alloy doesn't send would never fire: `make dashboards-check` refuses it, along with a broken runbook link.
+- **Tests:** `terraform test` runs the configuration against a mocked provider: that Alloy's token can only write to this stack, that the outputs give `alloy.env` the right endpoints, that every dashboard lands in the folder under its JSON's uid, that Terraform's account in the stack is an Editor, that alerts reach the contact point for their severity, that every alert rule has a routed severity, its runbook and `prod` in its query, and that the alert channels' variables refuse a person's chat ID, a malformed bot token and a missing or malformed address. It needs no credentials; CI runs it with `fmt -check` and `validate`, and `make dashboards-check` checks the dashboards' JSON and `alerts.json`.

@@ -128,3 +128,64 @@ run "a_malformed_email_address_is_refused" {
 
   expect_failures = [var.alert_emails]
 }
+
+run "every_alert_rule_is_routed" {
+  command = apply
+
+  assert {
+    condition     = length(grafana_apps_rules_alertrule_v1beta1.this) == length(jsondecode(file("alerts.json")))
+    error_message = "Every alert in alerts.json must become a rule."
+  }
+
+  assert {
+    condition = alltrue([
+      for rule in grafana_apps_rules_alertrule_v1beta1.this :
+      rule.metadata.folder_uid == grafana_folder.universiteams.uid && startswith(rule.metadata.uid, "universiteams-")
+    ])
+    error_message = "Every rule must be in the Universiteams folder, under a universiteams- uid."
+  }
+
+  assert {
+    condition = alltrue([
+      for rule in grafana_apps_rules_alertrule_v1beta1.this :
+      contains(flatten([
+        for policy in grafana_notification_policy.this.policy :
+        [for m in policy.matcher : m.value if m.label == "severity" && m.match == "="]
+      ]), rule.spec.labels.severity) && rule.spec.labels.env == "prod"
+    ])
+    error_message = "Every rule's severity must have a route in the notification policy, and its env must be prod."
+  }
+
+  assert {
+    condition = alltrue([
+      for rule in grafana_apps_rules_alertrule_v1beta1.this :
+      !strcontains(rule.spec.expressions["A"].model, "$env") &&
+      (strcontains(rule.spec.expressions["A"].model, "env=\\\"prod\\\"") || rule.spec.expressions["A"].datasource_uid == "grafanacloud-usage")
+    ])
+    error_message = "Every Prometheus query must have $env replaced by prod."
+  }
+
+  assert {
+    condition = alltrue([
+      for rule in grafana_apps_rules_alertrule_v1beta1.this :
+      rule.spec.expressions["C"].source && !coalesce(rule.spec.expressions["A"].source, false) &&
+      jsondecode(rule.spec.expressions["C"].model).expression == "A" &&
+      contains(["gt", "lt"], jsondecode(rule.spec.expressions["C"].model).conditions[0].evaluator.type)
+    ])
+    error_message = "Every rule must fire on C, a threshold on A."
+  }
+
+  assert {
+    condition = alltrue([
+      for rule in grafana_apps_rules_alertrule_v1beta1.this :
+      startswith(rule.spec.annotations.runbook_url, "https://github.com/team120/Universiteams/blob/main/docs/runbooks.md#") &&
+      rule.spec.no_data_state == "OK"
+    ])
+    error_message = "Every rule must link its runbook, and treat no data as OK: production-sends-no-telemetry covers missing metrics."
+  }
+
+  assert {
+    condition     = jsondecode(grafana_apps_rules_alertrule_v1beta1.this["postgres-down"].spec.expressions["C"].model).conditions[0].evaluator == { type = "lt", params = [1] }
+    error_message = "An alert with below must fire under its threshold."
+  }
+}

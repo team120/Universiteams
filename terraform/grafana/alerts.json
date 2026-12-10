@@ -1,0 +1,130 @@
+{
+  "telemetry-silent": {
+    "title": "Production sends no telemetry",
+    "severity": "critical",
+    "query": "absent_over_time(up{env=\"$env\"}[5m])",
+    "above": 0,
+    "for": "5m",
+    "summary": "No metrics from production for 10 minutes: the host, Docker or Alloy is down, or Alloy can't reach Grafana Cloud. Every other alert is blind until they're back.",
+    "runbook": "production-sends-no-telemetry"
+  },
+  "postgres-down": {
+    "title": "Postgres is down",
+    "severity": "critical",
+    "query": "max(pg_up{env=\"$env\"})",
+    "below": 1,
+    "for": "2m",
+    "summary": "Alloy's Postgres exporter can't reach the database.",
+    "runbook": "postgres-is-down"
+  },
+  "redis-down": {
+    "title": "Redis is down",
+    "severity": "critical",
+    "query": "max(redis_up{env=\"$env\"})",
+    "below": 1,
+    "for": "2m",
+    "summary": "Alloy's Redis exporter can't reach Redis.",
+    "runbook": "redis-is-down"
+  },
+  "api-errors": {
+    "title": "API answers with server errors",
+    "severity": "critical",
+    "query": "(sum(increase(traefik_service_requests_total{env=\"$env\", code=~\"5..\"}[10m])) / sum(increase(traefik_service_requests_total{env=\"$env\"}[10m]))) and on () (sum(increase(traefik_service_requests_total{env=\"$env\", code=~\"5..\"}[10m])) >= 3)",
+    "above": 0.05,
+    "for": "5m",
+    "summary": "{{ humanizePercentage $values.A.Value }} of the API's responses in the last 10 minutes were 5xx.",
+    "runbook": "api-answers-with-server-errors"
+  },
+  "data-disk-full": {
+    "title": "Data volume almost full",
+    "severity": "critical",
+    "query": "1 - max(node_filesystem_avail_bytes{env=\"$env\", mountpoint=\"/srv/data\"}) / max(node_filesystem_size_bytes{env=\"$env\", mountpoint=\"/srv/data\"})",
+    "above": 0.8,
+    "for": "15m",
+    "summary": "/srv/data, the volume with Postgres's data and the certificates, is {{ humanizePercentage $values.A.Value }} full.",
+    "runbook": "data-volume-almost-full"
+  },
+  "boot-disk-full": {
+    "title": "Boot volume almost full",
+    "severity": "critical",
+    "query": "1 - max(node_filesystem_avail_bytes{env=\"$env\", mountpoint=\"/\"}) / max(node_filesystem_size_bytes{env=\"$env\", mountpoint=\"/\"})",
+    "above": 0.85,
+    "for": "15m",
+    "summary": "The host's boot volume is {{ humanizePercentage $values.A.Value }} full.",
+    "runbook": "boot-volume-almost-full"
+  },
+  "backup-missing": {
+    "title": "No backup in 26 hours",
+    "severity": "critical",
+    "query": "time() - (max(universiteams_backup_last_success_timestamp_seconds{env=\"$env\"}) or on () count(up{env=\"$env\", job=\"integrations/unix\"}) * 0)",
+    "above": 93600,
+    "for": "15m",
+    "summary": "The last backup uploaded to Object Storage is more than 26 hours old, or none is recorded.",
+    "runbook": "no-backup-in-26-hours"
+  },
+  "target-down": {
+    "title": "A metrics source is down",
+    "severity": "warning",
+    "query": "up{env=\"$env\"}",
+    "below": 1,
+    "for": "5m",
+    "summary": "Alloy can't scrape {{ $labels.job }}: its metrics are missing, and the alerts on them can't fire.",
+    "runbook": "a-metrics-source-is-down"
+  },
+  "memory-high": {
+    "title": "Host memory almost full",
+    "severity": "warning",
+    "query": "1 - sum(node_memory_MemAvailable_bytes{env=\"$env\"}) / sum(node_memory_MemTotal_bytes{env=\"$env\"})",
+    "above": 0.9,
+    "for": "10m",
+    "summary": "The host is using {{ humanizePercentage $values.A.Value }} of its memory.",
+    "runbook": "host-memory-almost-full"
+  },
+  "container-restarted": {
+    "title": "A container restarted",
+    "severity": "warning",
+    "query": "sum by (service) (changes(container_start_time_seconds{env=\"$env\", service!=\"\"}[15m]))",
+    "above": 0,
+    "for": "1m",
+    "summary": "{{ $labels.service }} restarted in the last 15 minutes. A deploy recreates containers, which doesn't count.",
+    "runbook": "a-container-restarted"
+  },
+  "container-oom": {
+    "title": "A container ran out of memory",
+    "severity": "warning",
+    "query": "sum by (service) (increase(container_oom_events_total{env=\"$env\", service!=\"\"}[15m]))",
+    "above": 0,
+    "for": "1m",
+    "summary": "The kernel killed a process in {{ $labels.service }} for using too much memory.",
+    "runbook": "a-container-ran-out-of-memory"
+  },
+  "api-slow": {
+    "title": "API responses are slow",
+    "severity": "warning",
+    "query": "histogram_quantile(0.95, sum by (le) (rate(traefik_service_request_duration_seconds_bucket{env=\"$env\"}[15m]))) and on () (sum(increase(traefik_service_requests_total{env=\"$env\"}[15m])) >= 10)",
+    "above": 1,
+    "for": "15m",
+    "summary": "The API's p95 latency over the last 15 minutes is {{ humanizeDuration $values.A.Value }}.",
+    "runbook": "api-responses-are-slow"
+  },
+  "metrics-near-limit": {
+    "title": "Metrics near the free tier's limit",
+    "severity": "warning",
+    "datasource": "grafanacloud-usage",
+    "query": "max(grafanacloud_instance_active_series) / max(grafanacloud_org_metrics_included_series)",
+    "above": 0.8,
+    "for": "1h",
+    "summary": "The stack has {{ humanizePercentage $values.A.Value }} of the free tier's active series.",
+    "runbook": "metrics-near-the-free-tiers-limit"
+  },
+  "logs-near-limit": {
+    "title": "Logs near the free tier's limit",
+    "severity": "warning",
+    "datasource": "grafanacloud-usage",
+    "query": "max(avg_over_time(grafanacloud_logs_instance_bytes_received_per_second[1d])) * 30 * 86400 / 1e9 / max(grafanacloud_org_logs_included_usage)",
+    "above": 0.8,
+    "for": "1h",
+    "summary": "At the last day's rate, a month of logs is {{ humanizePercentage $values.A.Value }} of the free tier's.",
+    "runbook": "logs-near-the-free-tiers-limit"
+  }
+}
