@@ -66,6 +66,8 @@ When some of a group's settings change, Telegram turns the group into a supergro
 
 `alert_emails` lists the addresses that critical alerts also go to. Grafana Cloud sends the emails itself, so there's no mail server to set up.
 
+Grafana Cloud emails only members of the stack's organization. Invite each address to the organization in the Cloud Portal ([grafana.com](https://grafana.com)), and have it accept, before the apply; the free plan allows 3 members. Otherwise the apply fails on `grafana_apps_notifications_receiver_v1beta1.telegram_and_email` with a 400, and the server's reason, which the provider doesn't show, is that the addresses are `not members of this organization`.
+
 ### Check them
 
 After the apply that creates the contact points, open **Alerting** → **Notification configuration** → **Contact points** in the stack. Open each of the three and use **Test**: `Telegram` and `Telegram and email` post to the group with sound, `Telegram, silent` without, and `Telegram and email` also mails every address in `alert_emails`.
@@ -76,12 +78,11 @@ It needs the OCI CLI set up for the state bucket, as in [`../README.md`](../READ
 
 ```bash
 cd terraform/grafana
-cp backend.hcl.example backend.hcl            # set the namespace from `oci os ns get`
 cp terraform.tfvars.example terraform.tfvars  # set the token, the stack's slug and the alert channels
 terraform init -backend-config=backend.hcl
 ```
 
-Both files are gitignored.
+`terraform.tfvars` is gitignored. `backend.hcl` is committed, like [`../backend.hcl`](../backend.hcl): the same bucket, under another key.
 
 ## 5. Plan and apply
 

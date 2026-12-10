@@ -31,7 +31,7 @@ variable "telegram_chat_id" {
 }
 
 variable "alert_emails" {
-  description = "The addresses critical alerts also go to."
+  description = "The addresses critical alerts also go to. Each must belong to a member of the Grafana Cloud organization (README, step 3)."
   type        = list(string)
 
   validation {

@@ -51,12 +51,11 @@ oci os bucket create --compartment-id "$TENANCY" --name universiteams-tfstate \
 
 ```bash
 cd terraform
-cp backend.hcl.example backend.hcl          # set the namespace from `oci os ns get`
 cp terraform.tfvars.example terraform.tfvars # set the tenancy OCID, SSH keys and alert email
 terraform init -backend-config=backend.hcl
 ```
 
-Both files are gitignored.
+`terraform.tfvars` is gitignored. `backend.hcl` is committed: it points to production's state bucket, and nothing in it is secret. For another tenancy, set its `namespace` from `oci os ns get`.
 
 ## 4. Plan
 
