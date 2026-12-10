@@ -1,0 +1,5 @@
+bucket              = "universiteams-tfstate"
+namespace           = "ax21srrwnkzk"
+region              = "ca-montreal-1"
+key                 = "universiteams/terraform.tfstate"
+config_file_profile = "DEFAULT"
