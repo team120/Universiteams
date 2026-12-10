@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.17.1](https://github.com/team120/Universiteams/compare/v1.17.0...v1.17.1) (2026-12-10)
+
+
+### Fixes
+
+* **infra:** install the nightly backup with each deploy, so changes to it reach the host ([#349](https://github.com/team120/Universiteams/issues/349)) ([52a88b0](https://github.com/team120/Universiteams/commit/52a88b0dc02939706ab8b29c9d63b2c6f0e389d2))
+
 ## [1.17.0](https://github.com/team120/Universiteams/compare/v1.16.0...v1.17.0) (2026-12-10)
 
 
