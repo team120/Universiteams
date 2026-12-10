@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Vendors and checks the Grafana dashboards in dashboards/, which Terraform applies.
+"""Vendors and checks the Grafana dashboards in dashboards/, and checks the alerts in
+alerts.json: Terraform applies both.
 
     python3 terraform/grafana/dashboards.py vendor   # rewrite the vendored dashboards
     python3 terraform/grafana/dashboards.py check    # what CI runs
+    python3 terraform/grafana/dashboards.py rules    # alerts.json for promtool's tests
 
 `vendor` downloads each upstream dashboard in UPSTREAMS at its pinned commit and adapts it
 to this stack. To change a vendored dashboard, change its entry here and run `vendor`:
@@ -14,6 +16,17 @@ edits made by hand to its JSON are lost on the next run.
   or without a width or height;
 - has a Prometheus selector that doesn't start with env="$env", or a Loki query without it;
 - queries a metric that alloy/config.alloy doesn't keep, which never reaches Grafana Cloud.
+
+It also fails when an alert in alerts.json:
+- has an id that doesn't make a Grafana uid, a field it doesn't know or lacks one, a
+  severity the notification policy doesn't route, or a title another alert has;
+- has an expression that breaks the dashboards' rules above: it would return nothing, which
+  is OK, so the alert would never fire;
+- links to a section that docs/runbooks.md doesn't have.
+
+`rules` writes alerts.json as a Prometheus rule file, tests/alerts.rules.json (gitignored),
+for promtool's tests in tests/alerts.promtest.yml: whether each alert fires when it should.
+The expressions are the ones Grafana runs: alerting.tf applies them as Prometheus rules.
 
 Standard library only, so CI runs it with the runner's Python. Its unit tests are in
 tests/test_dashboards.py; `make dashboards-check` runs them and `check`.
@@ -32,6 +45,10 @@ HERE = Path(__file__).resolve().parent
 DASHBOARDS = HERE / "dashboards"
 LICENSES = DASHBOARDS / "licenses"
 ALLOY_CONFIG = HERE.parent.parent / "alloy" / "config.alloy"
+ALERTS = HERE / "alerts.json"
+PROMETHEUS_RULES = HERE / "tests" / "alerts.rules.json"
+ENV = "prod"  # alerting.tf's local.env
+RUNBOOKS = HERE.parent.parent / "docs" / "runbooks.md"
 
 # Panels reach their data sources through the dashboard's variables, which default to a
 # Grafana Cloud stack's own UIDs; the local Grafana uses the same ones
@@ -158,7 +175,13 @@ def main() -> int:
         return check()
     if command == "check":
         return check()
-    print(__doc__.strip().splitlines()[2], file=sys.stderr)
+    if command == "rules":
+        rules = prometheus_rules(json.loads(ALERTS.read_text()))
+        PROMETHEUS_RULES.write_text(json.dumps(rules, indent=2) + "\n")
+        print(f"wrote {PROMETHEUS_RULES.relative_to(HERE)}")
+        return 0
+    usage = [line.strip() for line in __doc__.splitlines() if line.startswith("    python3")]
+    print("usage:", *usage, sep="\n  ", file=sys.stderr)
     return 2
 
 
@@ -355,9 +378,12 @@ def check() -> int:
                 continue
             errors += [f"{name}, {where}: {problem}" for problem in check_promql(query, kept)]
 
+    alerts = json.loads(ALERTS.read_text())
+    errors += [f"alerts.json, {problem}" for problem in check_alerts(alerts, kept, runbook_anchors())]
+
     for error in errors:
         print(error, file=sys.stderr)
-    print(f"checked {len(uids)} dashboards: {len(errors)} problems")
+    print(f"checked {len(uids)} dashboards and {len(alerts)} alerts: {len(errors)} problems")
     return 1 if errors else 0
 
 
@@ -416,6 +442,77 @@ def check_promql(query: str, kept: re.Pattern) -> list[str]:
         if kept.fullmatch(match.group(1)):
             problems.append(f"{match.group(1)} needs braces to take {ENV_MATCHER}")
     return problems
+
+
+ALERT_FIELDS = {"title", "severity", "expr", "for", "summary", "runbook"}
+ALERT_OPTIONAL_FIELDS = {"datasource"}
+SEVERITIES = ("critical", "warning")  # alerting.tf's notification policy routes these
+USAGE_DATASOURCE = "grafanacloud-usage"  # Grafana Cloud's own usage metrics: no env, no keep-list
+UID_PREFIX = "universiteams-"
+MAX_UID = 40  # Grafana's limit
+
+
+def check_alerts(alerts: dict, kept: re.Pattern, anchors: set[str]) -> list[str]:
+    problems = []
+    titles: dict[str, str] = {}
+    for name, alert in alerts.items():
+        if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", name) or len(UID_PREFIX + name) > MAX_UID:
+            problems.append(
+                f"{name}: an id is lowercase words joined by hyphens, at most "
+                f"{MAX_UID - len(UID_PREFIX)} characters, to make the uid {UID_PREFIX}<id>"
+            )
+        if missing := ALERT_FIELDS - alert.keys():
+            problems.append(f"{name}: lacks {', '.join(sorted(missing))}")
+        if unknown := alert.keys() - ALERT_FIELDS - ALERT_OPTIONAL_FIELDS:
+            problems.append(f"{name}: alerting.tf doesn't read {', '.join(sorted(unknown))}")
+        if alert.get("severity") not in SEVERITIES:
+            problems.append(f"{name}: severity must be {' or '.join(SEVERITIES)}")
+        if not re.fullmatch(r"[1-9]\d*[smh]", str(alert.get("for", ""))):
+            problems.append(f"{name}: for is a positive duration such as 1m or 1h")
+        title = alert.get("title", "")
+        if title in titles:
+            problems.append(f"{name}: has {titles[title]}'s title")
+        titles[title] = name
+        if alert.get("runbook") not in anchors:
+            problems.append(f"{name}: docs/runbooks.md has no section #{alert.get('runbook')}")
+        if "datasource" in alert and alert["datasource"] != USAGE_DATASOURCE:
+            problems.append(f"{name}: the only other datasource is {USAGE_DATASOURCE}")
+        if alert.get("datasource") != USAGE_DATASOURCE:
+            problems += [f"{name}: {problem}" for problem in check_promql(alert.get("expr", ""), kept)]
+    return problems
+
+
+def prometheus_rules(alerts: dict) -> dict:
+    """alerts.json in Prometheus's rule format (JSON is YAML), with $env set as alerting.tf
+    sets it. The annotations are left out: they're Grafana templates, which Prometheus
+    doesn't render the same way.
+    """
+    rules = [
+        {
+            "alert": alert["title"],
+            "expr": alert["expr"].replace("$env", ENV),
+            "for": alert["for"],
+            "labels": {"severity": alert["severity"], "env": ENV},
+        }
+        for alert in alerts.values()
+    ]
+    return {"groups": [{"name": "universiteams", "interval": "1m", "rules": rules}]}
+
+
+def runbook_anchors(path: Path = RUNBOOKS) -> set[str]:
+    """The anchors GitHub gives the headings of a Markdown file, code blocks aside."""
+    anchors, in_code = set(), False
+    for line in path.read_text().splitlines():
+        if line.startswith("```"):
+            in_code = not in_code
+        elif not in_code and (match := re.match(r"#+\s+(.*)", line)):
+            anchors.add(anchor(match.group(1)))
+    return anchors
+
+
+def anchor(heading: str) -> str:
+    """GitHub's anchor for a heading: lowercase, punctuation dropped, spaces as hyphens."""
+    return re.sub(r"[^\w\- ]", "", heading.strip().lower()).replace(" ", "-")
 
 
 def kept_metrics() -> re.Pattern:

@@ -1,5 +1,6 @@
-# Where alerts go: every alert to the Telegram group, critical ones also by email (README,
-# step 3). The contact points are read-only in Grafana's UI; change them here.
+# The alerts, from alerts.json (at the end), and where they go: every alert to the Telegram
+# group, critical ones also by email (README, step 3). All of it is read-only in Grafana's
+# UI; change it here.
 #
 # An integration's uid must be unique across all of the stack's contact points.
 
@@ -96,5 +97,85 @@ resource "grafana_notification_policy" "this" {
       value = "warning"
     }
     contact_point = grafana_apps_notifications_receiver_v1beta1.telegram_silent.spec.title
+  }
+}
+
+locals {
+  # The environment the alerts watch: their expressions' $env, as in the dashboards.
+  env = "prod"
+
+  # alerts.json by id, each with one shape; docs/runbooks.md has a section for each.
+  alerts = {
+    for id, alert in jsondecode(file("${path.module}/alerts.json")) : id => {
+      title      = alert.title
+      severity   = alert.severity
+      datasource = try(alert.datasource, "grafanacloud-prom")
+      expr       = replace(alert.expr, "$env", local.env)
+      for        = alert.for
+      summary    = alert.summary
+      runbook    = "https://github.com/team120/Universiteams/blob/main/docs/runbooks.md#${alert.runbook}"
+    }
+  }
+}
+
+# Each alert is a Prometheus alerting rule, as Grafana runs one it converts: A is the
+# expression, comparison included, and every series it returns fires. B is 1 for any value
+# A returns, NaN and infinities included, and C, the condition, fires where B is. An alert
+# resolves as soon as its series is gone, and no series at all is OK: production-sends-no-
+# telemetry is the alert for missing metrics. So promtool tests these same expressions
+# (tests/alerts.promtest.yml).
+#
+# Read-only in Grafana's UI: change alerts.json instead (dashboards.py check checks it).
+resource "grafana_apps_rules_alertrule_v1beta1" "this" {
+  provider = grafana.stack
+  for_each = local.alerts
+
+  metadata {
+    uid        = "universiteams-${each.key}"
+    folder_uid = grafana_folder.universiteams.uid
+  }
+
+  spec {
+    title                           = each.value.title
+    for                             = each.value.for
+    no_data_state                   = "OK"
+    exec_err_state                  = "Error"
+    missing_series_evals_to_resolve = 1
+
+    labels = {
+      severity = each.value.severity
+      env      = local.env
+    }
+
+    annotations = {
+      summary     = each.value.summary
+      runbook_url = each.value.runbook
+    }
+
+    trigger {
+      interval = "1m"
+    }
+
+    expressions = {
+      A = {
+        datasource_uid      = each.value.datasource
+        relative_time_range = { from = "10m", to = "0s" }
+        model               = jsonencode({ refId = "A", expr = each.value.expr, instant = true, range = false })
+      }
+      B = {
+        datasource_uid = "__expr__"
+        model          = jsonencode({ refId = "B", type = "math", expression = "is_number($A) || is_nan($A) || is_inf($A)" })
+      }
+      C = {
+        datasource_uid = "__expr__"
+        source         = true
+        model = jsonencode({
+          refId      = "C"
+          type       = "threshold"
+          expression = "B"
+          conditions = [{ evaluator = { type = "gt", params = [0] } }]
+        })
+      }
+    }
   }
 }

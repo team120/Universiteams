@@ -75,6 +75,8 @@ typings/
 *.tfstate
 *.tfstate.*
 *.tfvars
+# written by terraform/grafana/dashboards.py rules, for promtool's tests
+terraform/grafana/tests/alerts.rules.json
 
 # ansible (make ansible) and ansible-lint's cache
 ansible/.venv
