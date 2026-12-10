@@ -167,10 +167,10 @@ ansible:
 	ansible/.venv/bin/pip install --quiet -r ansible/requirements-lint.txt
 	ansible/.venv/bin/ansible-galaxy collection install -r ansible/requirements.yml -p ansible/collections
 
-.PHONY: ansible-lint
-## ansible-lint:   Lint the playbooks (as CI does)
-ansible-lint:
-	cd ansible && PATH="$$PWD/.venv/bin:$$PATH" ansible-lint
+.PHONY: ansible-check
+## ansible-check:   Lint and test the playbooks (as CI does)
+ansible-check:
+	cd ansible && export PATH="$$PWD/.venv/bin:$$PATH" && ansible-lint && python -B -m unittest discover -s tests
 
 .PHONY: host
 ## host:  Configure the production host (INVENTORY=<ip>, defaults to terraform output)

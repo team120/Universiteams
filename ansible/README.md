@@ -4,8 +4,8 @@ Terraform creates the production VM ([`../terraform/README.md`](../terraform/REA
 
 | Playbook | What it does | Run it |
 | :------- | :----------- | :----- |
-| `host.yml` | Formats the data volume if it's blank and mounts it at `/srv/data`; installs the pinned Docker Engine; rotates container logs; allows only key-based SSH; turns on unattended upgrades; backs up the database nightly (below) | `make host`, once per new instance and after changing `host.yml` or `group_vars/all.yml`. A second run changes nothing. |
-| `deploy.yml` | Copies the compose file, the Traefik and Alloy configurations, `docker.prod.env` and `alloy.env` to `/opt/universiteams`, then starts one version of the API, waits until every service is running, and creates or updates the Postgres role Alloy signs in as | Only by the CD workflow: on each release tag, or by hand to roll back (below). It refuses to run anywhere else. |
+| `host.yml` | Formats the data volume if it's blank and mounts it at `/srv/data`; installs the pinned Docker Engine; rotates container logs; allows only key-based SSH; turns on unattended upgrades; installs the OCI CLI the backups upload with | `make host`, once per new instance and after changing `host.yml` or a setting it uses in `group_vars/all.yml`. A second run changes nothing. |
+| `deploy.yml` | Copies the compose file, the Traefik and Alloy configurations, `docker.prod.env` and `alloy.env` to `/opt/universiteams` and installs the nightly backup (below), then starts one version of the API, waits until every service is running, and creates or updates the Postgres role Alloy signs in as | Only by the CD workflow: on each release tag, or by hand to roll back (below). It refuses to run anywhere else. |
 | `reset-db.yml` | Replaces the database with a newly seeded one, keeping the current one as `previous`. It refuses once anyone has signed up | `make reset-db`, after a seed change, while production holds only seed data (see [Reset the database to the seed](#reset-the-database-to-the-seed)) |
 
 Settings shared by all of them are in `group_vars/all.yml`.
@@ -17,6 +17,8 @@ Ansible runs from your machine, which needs Python 3.13 or later. Install the pi
 ```bash
 $ make ansible                       # or: make ansible PYTHON=python3.13
 ```
+
+`make ansible-check` lints the playbooks and tests which one installs what, as CI does.
 
 `make host` reads the host's address from `terraform output`. To point it at another host, pass `INVENTORY=<ip>,` (the trailing comma makes it a list of hosts).
 
@@ -51,7 +53,7 @@ If they differ, stop: something other than your VM answered on that address.
 $ make host
 ```
 
-Run it on a new instance before its first deploy, and again whenever `host.yml` or `group_vars/all.yml` changes. The data volume is only formatted when it has no filesystem, so a rerun never wipes data.
+Run it on a new instance before its first deploy, and again whenever `host.yml` or a setting it uses in `group_vars/all.yml` changes. CD doesn't run it: a change to it reaches the host only when you do. The data volume is only formatted when it has no filesystem, so a rerun never wipes data.
 
 The host keeps itself patched: unattended-upgrades installs Ubuntu's security updates every day and reboots at 09:00 UTC when one needs it. Docker starts only once the data volume is mounted, and every container comes back on its own.
 
@@ -102,7 +104,7 @@ CD signs in as `ubuntu` with its own key, `universiteams-cd`. `host.yml` authori
 
 ## Backups
 
-`host.yml` installs `universiteams-backup.timer`. Every day at 06:00 UTC (`backup_time`), or when the host starts if it was off at that time, the timer runs `universiteams-backup.service`, which:
+Each deploy installs `universiteams-backup.timer` and the script it runs, so a change to them, to `backup_time` or to `backup_bucket` reaches the host with the next release. Every day at 06:00 UTC (`backup_time`), or when the host starts if it was off at that time, the timer runs `universiteams-backup.service`, which:
 
 1. waits up to 5 minutes for Postgres to accept connections, since after a boot it may still be starting;
 2. dumps the database with `pg_dump` inside the Postgres container, in its compressed custom format;
