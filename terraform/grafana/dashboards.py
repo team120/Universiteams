@@ -37,6 +37,7 @@ tests/test_dashboards.py; `make dashboards-check` runs them, `check` and `test-a
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -508,7 +509,9 @@ def test_alerts() -> int:
         (Path(directory) / "alerts.rules.json").write_text(json.dumps(rules, indent=2))
         shutil.copy(PROMTOOL_TESTS, directory)
         promtool = ["--entrypoint", "promtool", prometheus_image(), "test", "rules"]
-        command = ["docker", "run", "--rm", "-v", f"{directory}:/tests:ro", *promtool]
+        # As this user: the directory is only theirs, and the image's user is nobody.
+        user = f"{os.getuid()}:{os.getgid()}"
+        command = ["docker", "run", "--rm", "--user", user, "-v", f"{directory}:/tests:ro", *promtool]
         return subprocess.run([*command, f"/tests/{PROMTOOL_TESTS.name}"]).returncode
 
 
