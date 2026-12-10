@@ -18,5 +18,6 @@ telegram_bot_token = "123456789:AA..."
 # the "chat":{"id":...} of that message: a negative number.
 telegram_chat_id = "-100..."
 
-# The addresses critical alerts also go to.
+# The addresses critical alerts also go to. Grafana Cloud emails only members of its
+# organization: invite each address first (README, step 3).
 alert_emails = ["you@example.com"]
