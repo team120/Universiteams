@@ -109,6 +109,8 @@ $ make down-dv
 
 A fresh database is seeded by the `SeedDb` migration with 20 users plus the super admin, 14 projects and 51 generated ones (65 in total, ids 15 to 65; `src/database/seed-projects.ts`), so search, filters and pagination have data to show. They carry enrollments, pending requests, invitations and favorites for `user1` and `user2`. The generated projects load in every environment except tests: the e2e tests (`NODE_ENV=test`) seed only the original 14 projects, because they count on them.
 
+The 20 demo users sign in as `user<n>@example.com` with `Password_<n>` only in dev and in tests (`NODE_ENV` `dev` or `test`). Anywhere else, production included, each gets a random password nobody knows, because this repository is public. The super admin's credentials come from `SUPER_ADMIN_EMAIL` and `SUPER_ADMIN_PASSWORD` everywhere.
+
 The seed runs once, as a migration. A database that already recorded `SeedDb` (a current dev, staging or production database) doesn't get the generated projects. In dev, run `make clean-dv` and `make dev` to re-seed. While production holds only seed data, `make reset-db` seeds it again (see [Reset the database to the seed](ansible/README.md#reset-the-database-to-the-seed)).
 
 ### Upgrading from Postgres 12

@@ -1,7 +1,9 @@
+import * as argon2 from 'argon2';
 import { DataSource } from 'typeorm';
 import { ProjectRole, RequestState } from '../enrollment/enrollment.entity';
 import { ProjectType } from '../project/project.entity';
-import { Seed } from './seed';
+import { UserSystemRole } from '../user/user.entity';
+import { Seed, seedOptions } from './seed';
 import { SeedExtraProject, SeedUserKey } from './seed-projects';
 
 describe('Seed extra projects', () => {
@@ -163,5 +165,60 @@ describe('Seed extra projects', () => {
     expect(() => build(toData([{ requests: ['rizzoJuan'] }]))).toThrow(
       'repeats a user',
     );
+  });
+});
+
+describe('seedOptions', () => {
+  it.each([
+    ['dev', true],
+    ['test', true],
+    ['prod', false],
+    [undefined, false],
+  ])('should know the demo passwords for NODE_ENV=%s: %s', (env, known) => {
+    expect(seedOptions(env).knownPasswords).toBe(known);
+  });
+
+  it('should seed the generated projects everywhere but in tests', () => {
+    expect(seedOptions('test').extraProjects).toBe(false);
+    expect(seedOptions('dev').extraProjects).toBe(true);
+    expect(seedOptions('prod').extraProjects).toBe(true);
+  });
+});
+
+describe('Seed users', () => {
+  const repo = { create: <T>(entity: T) => entity };
+  const dataSource = { getRepository: () => repo } as unknown as DataSource;
+  const seed = new Seed(dataSource);
+  const departments = seed['researchDepartmentsFactory'](
+    seed['facilitiesFactory'](seed['institutionsFactory']()),
+  );
+  const interests = seed['interestsFactory']();
+
+  // Every user but the super admin, in the order Password_1, Password_2… go
+  const demoUsers = async (knownPasswords: boolean) =>
+    Object.values(
+      await seed['usersFactory'](departments, interests, knownPasswords),
+    ).filter((user) => user.systemRole !== UserSystemRole.SUPER_ADMIN);
+
+  it('should give demo users passwords nobody knows unless asked', async () => {
+    const users = await demoUsers(false);
+
+    expect(users).toHaveLength(20);
+    for (const [i, user] of users.entries()) {
+      expect(await argon2.verify(user.password, `Password_${i + 1}`)).toBe(
+        false,
+      );
+    }
+  });
+
+  it('should give demo users Password_<n> when asked', async () => {
+    const users = await demoUsers(true);
+
+    expect(users).toHaveLength(20);
+    for (const [i, user] of users.entries()) {
+      expect(await argon2.verify(user.password, `Password_${i + 1}`)).toBe(
+        true,
+      );
+    }
   });
 });

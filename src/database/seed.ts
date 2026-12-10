@@ -1,4 +1,5 @@
 import * as argon2 from 'argon2';
+import { randomBytes } from 'crypto';
 import { Comment } from '../comment/comment.entity';
 import {
   Enrollment,
@@ -27,6 +28,22 @@ class NumUnitaryIncrease {
   next() {
     return this.num++;
   }
+}
+
+export interface SeedOptions {
+  extraProjects?: boolean;
+  knownPasswords?: boolean;
+}
+
+// What the SeedDb migration seeds, by NODE_ENV
+export function seedOptions(nodeEnv: string | undefined): SeedOptions {
+  return {
+    // The e2e tests count on the original projects only
+    extraProjects: nodeEnv !== 'test',
+    // This repository is public, so demo users sign in with Password_<n> only
+    // in dev and tests. Anywhere else, nobody knows their passwords.
+    knownPasswords: nodeEnv === 'dev' || nodeEnv === 'test',
+  };
 }
 
 export class Seed {
@@ -60,9 +77,12 @@ export class Seed {
   // `extraProjects` adds the generated projects of seed-projects.ts, to try
   // search, filters and pagination. Without it, only the original projects are
   // seeded, which the e2e tests count on.
+  // `knownPasswords` gives demo users Password_1, Password_2…; without it, each
+  // gets a random password nobody knows. The super admin's comes from the env.
   async seedDbData({
     extraProjects = false,
-  }: { extraProjects?: boolean } = {}) {
+    knownPasswords = false,
+  }: SeedOptions = {}) {
     await this.dataSource.synchronize();
 
     const institutions = this.institutionsFactory();
@@ -77,7 +97,11 @@ export class Seed {
     const interests = this.interestsFactory();
     await this.interestRepo.save(Object.values(interests));
 
-    const users = await this.usersFactory(researchDepartments, interests);
+    const users = await this.usersFactory(
+      researchDepartments,
+      interests,
+      knownPasswords,
+    );
     await this.usersRepo.save(Object.values(users));
 
     const projects = this.projectsFactory(
@@ -1021,15 +1045,20 @@ export class Seed {
   private async usersFactory(
     researchDepartments: ReturnType<typeof this.researchDepartmentsFactory>,
     interests: ReturnType<typeof this.interestsFactory>,
+    knownPasswords: boolean,
   ) {
     const userIdGen = new NumUnitaryIncrease(1);
     const numGenMockUsers = new NumUnitaryIncrease(1);
     const numGenMockPasswords = new NumUnitaryIncrease(1);
+    const mockPassword = () => {
+      const known = `Password_${numGenMockPasswords.next()}`;
+      return knownPasswords ? known : randomBytes(32).toString('hex');
+    };
     return {
       rizzoJuan: this.usersRepo.create({
         id: userIdGen.next(),
         email: `user${numGenMockUsers.next()}@example.com`,
-        password: await argon2.hash(`Password_${numGenMockPasswords.next()}`),
+        password: await argon2.hash(mockPassword()),
         firstName: 'Juan',
         lastName: 'Rizzo',
         isEmailVerified: true,
@@ -1044,7 +1073,7 @@ export class Seed {
       villaCamila: this.usersRepo.create({
         id: userIdGen.next(),
         email: `user${numGenMockUsers.next()}@example.com`,
-        password: await argon2.hash(`Password_${numGenMockPasswords.next()}`),
+        password: await argon2.hash(mockPassword()),
         firstName: 'Camila',
         lastName: 'Villa',
         isEmailVerified: true,
@@ -1069,7 +1098,7 @@ export class Seed {
       sanchezMarcos: this.usersRepo.create({
         id: userIdGen.next(),
         email: `user${numGenMockUsers.next()}@example.com`,
-        password: await argon2.hash(`Password_${numGenMockPasswords.next()}`),
+        password: await argon2.hash(mockPassword()),
         firstName: 'Marcos',
         lastName: 'Sanchez',
         isEmailVerified: true,
@@ -1093,7 +1122,7 @@ export class Seed {
       fanaroJose: this.usersRepo.create({
         id: userIdGen.next(),
         email: `user${numGenMockUsers.next()}@example.com`,
-        password: await argon2.hash(`Password_${numGenMockPasswords.next()}`),
+        password: await argon2.hash(mockPassword()),
         firstName: 'Aldo Jose',
         lastName: 'Fanaro',
         isEmailVerified: true,
@@ -1108,7 +1137,7 @@ export class Seed {
       beniaSol: this.usersRepo.create({
         id: userIdGen.next(),
         email: `user${numGenMockUsers.next()}@example.com`,
-        password: await argon2.hash(`Password_${numGenMockPasswords.next()}`),
+        password: await argon2.hash(mockPassword()),
         firstName: 'Julia Sol',
         lastName: 'Benia',
         isEmailVerified: true,
@@ -1123,7 +1152,7 @@ export class Seed {
       musoSebastian: this.usersRepo.create({
         id: userIdGen.next(),
         email: `user${numGenMockUsers.next()}@example.com`,
-        password: await argon2.hash(`Password_${numGenMockPasswords.next()}`),
+        password: await argon2.hash(mockPassword()),
         firstName: 'Sebastian Fabricio',
         lastName: 'Muso',
         isEmailVerified: true,
@@ -1142,7 +1171,7 @@ export class Seed {
       chiavoniMarcela: this.usersRepo.create({
         id: userIdGen.next(),
         email: `user${numGenMockUsers.next()}@example.com`,
-        password: await argon2.hash(`Password_${numGenMockPasswords.next()}`),
+        password: await argon2.hash(mockPassword()),
         firstName: 'Marcela Camila',
         lastName: 'Chiavoni',
         isEmailVerified: true,
@@ -1161,7 +1190,7 @@ export class Seed {
       martinezRosa: this.usersRepo.create({
         id: userIdGen.next(),
         email: `user${numGenMockUsers.next()}@example.com`,
-        password: await argon2.hash(`Password_${numGenMockPasswords.next()}`),
+        password: await argon2.hash(mockPassword()),
         firstName: 'Rosa',
         lastName: 'Martinez',
         isEmailVerified: true,
@@ -1180,7 +1209,7 @@ export class Seed {
       bernalPablo: this.usersRepo.create({
         id: userIdGen.next(),
         email: `user${numGenMockUsers.next()}@example.com`,
-        password: await argon2.hash(`Password_${numGenMockPasswords.next()}`),
+        password: await argon2.hash(mockPassword()),
         firstName: 'Pablo',
         lastName: 'Bernal',
         isEmailVerified: true,
@@ -1199,7 +1228,7 @@ export class Seed {
       scaniaNicola: this.usersRepo.create({
         id: userIdGen.next(),
         email: `user${numGenMockUsers.next()}@example.com`,
-        password: await argon2.hash(`Password_${numGenMockPasswords.next()}`),
+        password: await argon2.hash(mockPassword()),
         firstName: 'Nicola',
         lastName: 'Scania',
         isEmailVerified: true,
@@ -1214,7 +1243,7 @@ export class Seed {
       albaJuan: this.usersRepo.create({
         id: userIdGen.next(),
         email: `user${numGenMockUsers.next()}@example.com`,
-        password: await argon2.hash(`Password_${numGenMockPasswords.next()}`),
+        password: await argon2.hash(mockPassword()),
         firstName: 'Juan Luis',
         lastName: 'Alba',
         isEmailVerified: true,
@@ -1233,7 +1262,7 @@ export class Seed {
       federEdgardo: this.usersRepo.create({
         id: userIdGen.next(),
         email: `user${numGenMockUsers.next()}@example.com`,
-        password: await argon2.hash(`Password_${numGenMockPasswords.next()}`),
+        password: await argon2.hash(mockPassword()),
         firstName: 'Edgardo Joaquin',
         lastName: 'Feder',
         isEmailVerified: true,
@@ -1256,7 +1285,7 @@ export class Seed {
       denarisSilvia: this.usersRepo.create({
         id: userIdGen.next(),
         email: `user${numGenMockUsers.next()}@example.com`,
-        password: await argon2.hash(`Password_${numGenMockPasswords.next()}`),
+        password: await argon2.hash(mockPassword()),
         firstName: 'Silvia Elene',
         lastName: 'Denaris',
         isEmailVerified: true,
@@ -1275,7 +1304,7 @@ export class Seed {
       obregonMario: this.usersRepo.create({
         id: userIdGen.next(),
         email: `user${numGenMockUsers.next()}@example.com`,
-        password: await argon2.hash(`Password_${numGenMockPasswords.next()}`),
+        password: await argon2.hash(mockPassword()),
         firstName: 'Mario',
         lastName: 'Obregon',
         isEmailVerified: true,
@@ -1294,7 +1323,7 @@ export class Seed {
       troiloAlessandro: this.usersRepo.create({
         id: userIdGen.next(),
         email: `user${numGenMockUsers.next()}@example.com`,
-        password: await argon2.hash(`Password_${numGenMockPasswords.next()}`),
+        password: await argon2.hash(mockPassword()),
         firstName: 'Alessandro',
         lastName: 'Troilo',
         isEmailVerified: true,
@@ -1308,7 +1337,7 @@ export class Seed {
       brignoniLucia: this.usersRepo.create({
         id: userIdGen.next(),
         email: `user${numGenMockUsers.next()}@example.com`,
-        password: await argon2.hash(`Password_${numGenMockPasswords.next()}`),
+        password: await argon2.hash(mockPassword()),
         firstName: 'Lucia',
         lastName: 'Brignoni',
         isEmailVerified: false,
@@ -1322,7 +1351,7 @@ export class Seed {
       dellepianeJuan: this.usersRepo.create({
         id: userIdGen.next(),
         email: `user${numGenMockUsers.next()}@example.com`,
-        password: await argon2.hash(`Password_${numGenMockPasswords.next()}`),
+        password: await argon2.hash(mockPassword()),
         firstName: 'Juan',
         lastName: 'Dellepiane',
         isEmailVerified: true,
@@ -1340,7 +1369,7 @@ export class Seed {
       lizcovichHernan: this.usersRepo.create({
         id: userIdGen.next(),
         email: `user${numGenMockUsers.next()}@example.com`,
-        password: await argon2.hash(`Password_${numGenMockPasswords.next()}`),
+        password: await argon2.hash(mockPassword()),
         firstName: 'Hernan Juan Cruz',
         lastName: 'Lizcovich',
         isEmailVerified: true,
@@ -1354,7 +1383,7 @@ export class Seed {
       alcazarPablo: this.usersRepo.create({
         id: userIdGen.next(),
         email: `user${numGenMockUsers.next()}@example.com`,
-        password: await argon2.hash(`Password_${numGenMockPasswords.next()}`),
+        password: await argon2.hash(mockPassword()),
         firstName: 'Pablo',
         lastName: 'Alcazar',
         isEmailVerified: true,
@@ -1368,7 +1397,7 @@ export class Seed {
       inmhofCamila: this.usersRepo.create({
         id: userIdGen.next(),
         email: `user${numGenMockUsers.next()}@example.com`,
-        password: await argon2.hash(`Password_${numGenMockPasswords.next()}`),
+        password: await argon2.hash(mockPassword()),
         firstName: 'Inhof',
         lastName: 'Camila',
         isEmailVerified: true,
