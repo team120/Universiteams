@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.16.0](https://github.com/team120/Universiteams/compare/v1.15.1...v1.16.0) (2026-12-10)
+
+
+### Features
+
+* **infra:** route Grafana alerts to Telegram and email by severity ([#336](https://github.com/team120/Universiteams/issues/336)) ([d3c54b9](https://github.com/team120/Universiteams/commit/d3c54b9e6f4619992c11bdeeacb1a0a4ab6c2ff6))
+
 ## [1.15.1](https://github.com/team120/Universiteams/compare/v1.15.0...v1.15.1) (2026-12-09)
 
 
