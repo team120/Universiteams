@@ -101,7 +101,7 @@ resource "grafana_notification_policy" "this" {
 }
 
 locals {
-  # The environment the alerts watch: their queries' $env, as in the dashboards.
+  # The environment the alerts watch: their expressions' $env, as in the dashboards.
   env = "prod"
 
   # alerts.json by id, each with one shape; docs/runbooks.md has a section for each.
@@ -110,8 +110,7 @@ locals {
       title      = alert.title
       severity   = alert.severity
       datasource = try(alert.datasource, "grafanacloud-prom")
-      query      = replace(alert.query, "$env", local.env)
-      threshold  = can(alert.above) ? { type = "gt", value = alert.above } : { type = "lt", value = alert.below }
+      expr       = replace(alert.expr, "$env", local.env)
       for        = alert.for
       summary    = alert.summary
       runbook    = "https://github.com/team120/Universiteams/blob/main/docs/runbooks.md#${alert.runbook}"
@@ -119,8 +118,13 @@ locals {
   }
 }
 
-# Each alert queries A, the value its annotations show, and fires on C, a threshold on A.
-# No data means OK: production-sends-no-telemetry is the alert for missing metrics.
+# Each alert is a Prometheus alerting rule, as Grafana runs one it converts: A is the
+# expression, comparison included, and every series it returns fires. B is 1 for any value
+# A returns, NaN and infinities included, and C, the condition, fires where B is. An alert
+# resolves as soon as its series is gone, and no series at all is OK: production-sends-no-
+# telemetry is the alert for missing metrics. So promtool tests these same expressions
+# (tests/alerts.promtest.yml).
+#
 # Read-only in Grafana's UI: change alerts.json instead (dashboards.py check checks it).
 resource "grafana_apps_rules_alertrule_v1beta1" "this" {
   provider = grafana.stack
@@ -132,10 +136,11 @@ resource "grafana_apps_rules_alertrule_v1beta1" "this" {
   }
 
   spec {
-    title          = each.value.title
-    for            = each.value.for
-    no_data_state  = "OK"
-    exec_err_state = "Error"
+    title                           = each.value.title
+    for                             = each.value.for
+    no_data_state                   = "OK"
+    exec_err_state                  = "Error"
+    missing_series_evals_to_resolve = 1
 
     labels = {
       severity = each.value.severity
@@ -155,7 +160,11 @@ resource "grafana_apps_rules_alertrule_v1beta1" "this" {
       A = {
         datasource_uid      = each.value.datasource
         relative_time_range = { from = "10m", to = "0s" }
-        model               = jsonencode({ refId = "A", expr = each.value.query, instant = true, range = false })
+        model               = jsonencode({ refId = "A", expr = each.value.expr, instant = true, range = false })
+      }
+      B = {
+        datasource_uid = "__expr__"
+        model          = jsonencode({ refId = "B", type = "math", expression = "is_number($A) || is_nan($A) || is_inf($A)" })
       }
       C = {
         datasource_uid = "__expr__"
@@ -163,8 +172,8 @@ resource "grafana_apps_rules_alertrule_v1beta1" "this" {
         model = jsonencode({
           refId      = "C"
           type       = "threshold"
-          expression = "A"
-          conditions = [{ evaluator = { type = each.value.threshold.type, params = [each.value.threshold.value] } }]
+          expression = "B"
+          conditions = [{ evaluator = { type = "gt", params = [0] } }]
         })
       }
     }

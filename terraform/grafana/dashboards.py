@@ -20,12 +20,13 @@ edits made by hand to its JSON are lost on the next run.
 It also fails when an alert in alerts.json:
 - has an id that doesn't make a Grafana uid, a field it doesn't know or lacks one, a
   severity the notification policy doesn't route, or a title another alert has;
-- has a query that breaks the dashboards' rules above: such an alert has no data, which
-  is OK, so it never fires;
+- has an expression that breaks the dashboards' rules above: it would return nothing, which
+  is OK, so the alert would never fire;
 - links to a section that docs/runbooks.md doesn't have.
 
 `rules` writes alerts.json as a Prometheus rule file, tests/alerts.rules.json (gitignored),
-for promtool's tests in tests/alerts.promtest.yml: whether each query fires when it should.
+for promtool's tests in tests/alerts.promtest.yml: whether each alert fires when it should.
+The expressions are the ones Grafana runs: alerting.tf applies them as Prometheus rules.
 
 Standard library only, so CI runs it with the runner's Python. Its unit tests are in
 tests/test_dashboards.py; `make dashboards-check` runs them and `check`.
@@ -443,8 +444,8 @@ def check_promql(query: str, kept: re.Pattern) -> list[str]:
     return problems
 
 
-ALERT_FIELDS = {"title", "severity", "query", "for", "summary", "runbook"}
-ALERT_OPTIONAL_FIELDS = {"datasource", "above", "below"}
+ALERT_FIELDS = {"title", "severity", "expr", "for", "summary", "runbook"}
+ALERT_OPTIONAL_FIELDS = {"datasource"}
 SEVERITIES = ("critical", "warning")  # alerting.tf's notification policy routes these
 USAGE_DATASOURCE = "grafanacloud-usage"  # Grafana Cloud's own usage metrics: no env, no keep-list
 UID_PREFIX = "universiteams-"
@@ -464,11 +465,6 @@ def check_alerts(alerts: dict, kept: re.Pattern, anchors: set[str]) -> list[str]
             problems.append(f"{name}: lacks {', '.join(sorted(missing))}")
         if unknown := alert.keys() - ALERT_FIELDS - ALERT_OPTIONAL_FIELDS:
             problems.append(f"{name}: alerting.tf doesn't read {', '.join(sorted(unknown))}")
-        thresholds = [alert[key] for key in ("above", "below") if key in alert]
-        if len(thresholds) != 1 or not all(
-            isinstance(t, (int, float)) and not isinstance(t, bool) for t in thresholds
-        ):
-            problems.append(f"{name}: needs a number in either above or below")
         if alert.get("severity") not in SEVERITIES:
             problems.append(f"{name}: severity must be {' or '.join(SEVERITIES)}")
         if not re.fullmatch(r"[1-9]\d*[smh]", str(alert.get("for", ""))):
@@ -482,28 +478,24 @@ def check_alerts(alerts: dict, kept: re.Pattern, anchors: set[str]) -> list[str]
         if "datasource" in alert and alert["datasource"] != USAGE_DATASOURCE:
             problems.append(f"{name}: the only other datasource is {USAGE_DATASOURCE}")
         if alert.get("datasource") != USAGE_DATASOURCE:
-            problems += [f"{name}: {problem}" for problem in check_promql(alert.get("query", ""), kept)]
+            problems += [f"{name}: {problem}" for problem in check_promql(alert.get("expr", ""), kept)]
     return problems
 
 
 def prometheus_rules(alerts: dict) -> dict:
-    """alerts.json as alerting.tf applies it, in Prometheus's rule format (JSON is YAML).
-
-    Grafana fires when C, the threshold on A, holds; Prometheus fires when the expression
-    returns a series, so the threshold becomes a comparison. The annotations are left out:
-    they're Grafana templates, which Prometheus doesn't render the same way.
+    """alerts.json in Prometheus's rule format (JSON is YAML), with $env set as alerting.tf
+    sets it. The annotations are left out: they're Grafana templates, which Prometheus
+    doesn't render the same way.
     """
-    rules = []
-    for alert in alerts.values():
-        comparison = f"> {alert['above']}" if "above" in alert else f"< {alert['below']}"
-        rules.append(
-            {
-                "alert": alert["title"],
-                "expr": f"({alert['query'].replace('$env', ENV)}) {comparison}",
-                "for": alert["for"],
-                "labels": {"severity": alert["severity"], "env": ENV},
-            }
-        )
+    rules = [
+        {
+            "alert": alert["title"],
+            "expr": alert["expr"].replace("$env", ENV),
+            "for": alert["for"],
+            "labels": {"severity": alert["severity"], "env": ENV},
+        }
+        for alert in alerts.values()
+    ]
     return {"groups": [{"name": "universiteams", "interval": "1m", "rules": rules}]}
 
 

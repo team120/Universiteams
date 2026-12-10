@@ -203,8 +203,7 @@ class KeptMetricsTest(unittest.TestCase):
 ALERT = {
     "title": "Postgres is down",
     "severity": "critical",
-    "query": 'max(pg_up{env="$env"})',
-    "below": 1,
+    "expr": 'max(pg_up{env="$env"}) < 1',
     "for": "2m",
     "summary": "Alloy's Postgres exporter can't reach the database.",
     "runbook": "postgres-is-down",
@@ -223,9 +222,7 @@ class CheckAlertsTest(unittest.TestCase):
     def test_accepts_grafana_clouds_usage_metrics_without_env(self):
         usage = {
             "datasource": "grafanacloud-usage",
-            "query": "max(grafanacloud_instance_active_series) / max(grafanacloud_org_metrics_included_series)",
-            "below": None,
-            "above": 0.8,
+            "expr": "max(grafanacloud_instance_active_series) / max(grafanacloud_org_metrics_included_series) > 0.8",
         }
         self.assertEqual(self.problems(**usage), [])
 
@@ -239,15 +236,8 @@ class CheckAlertsTest(unittest.TestCase):
     def test_rejects_a_missing_or_unknown_field(self):
         self.assertEqual(self.problems(summary=None), ["postgres-down: lacks summary"])
         self.assertEqual(
-            self.problems(labels={"team": "api"}), ["postgres-down: alerting.tf doesn't read labels"]
+            self.problems(below=1), ["postgres-down: alerting.tf doesn't read below"]
         )
-
-    def test_needs_exactly_one_numeric_threshold(self):
-        for changes in ({"below": None}, {"above": 0}, {"below": True}, {"below": "1"}):
-            with self.subTest(changes=changes):
-                self.assertEqual(
-                    self.problems(**changes), ["postgres-down: needs a number in either above or below"]
-                )
 
     def test_rejects_a_severity_the_policy_doesnt_route(self):
         self.assertEqual(
@@ -285,11 +275,11 @@ class CheckAlertsTest(unittest.TestCase):
     def test_checks_prometheus_queries_like_the_dashboards(self):
         # Alloy drops the metric, so the alert would have no data, which is OK: it'd never fire.
         self.assertEqual(
-            self.problems(query='max(pg_stat_bgwriter_buffers_backend_total{env="$env"})'),
+            self.problems(expr='max(pg_stat_bgwriter_buffers_backend_total{env="$env"}) > 0'),
             ["postgres-down: pg_stat_bgwriter_buffers_backend_total isn't in alloy/config.alloy's keep-list"],
         )
         self.assertEqual(
-            self.problems(query='max(pg_up{job="integrations/postgres"})'),
+            self.problems(expr='max(pg_up{job="integrations/postgres"}) < 1'),
             ['postgres-down: pg_up\'s matchers must start with env="$env"'],
         )
 
@@ -316,22 +306,21 @@ class RunbookAnchorsTest(unittest.TestCase):
 
 
 class PrometheusRulesTest(unittest.TestCase):
-    def test_writes_each_alert_as_alerting_tf_applies_it(self):
-        usage = {**ALERT, "title": "Logs", "query": "max(x) / max(y)", "above": 0.8, "for": "1h"}
-        del usage["below"]
+    def test_writes_each_alert_with_its_expression_and_env_set(self):
+        usage = {**ALERT, "title": "Logs", "expr": "max(x) / max(y) > 0.8", "for": "1h"}
         rules = dashboards.prometheus_rules({"postgres-down": ALERT, "logs": usage})
         self.assertEqual(
             rules["groups"][0]["rules"],
             [
                 {
                     "alert": "Postgres is down",
-                    "expr": '(max(pg_up{env="prod"})) < 1',
+                    "expr": 'max(pg_up{env="prod"}) < 1',
                     "for": "2m",
                     "labels": {"severity": "critical", "env": "prod"},
                 },
                 {
                     "alert": "Logs",
-                    "expr": "(max(x) / max(y)) > 0.8",
+                    "expr": "max(x) / max(y) > 0.8",
                     "for": "1h",
                     "labels": {"severity": "critical", "env": "prod"},
                 },
