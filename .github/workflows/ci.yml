@@ -20,7 +20,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Decides whether the app jobs (build, lint-and-format) run: .github/scripts/changes.sh
+  # Decides whether the app jobs (unit, e2e, lint-and-format) run: .github/scripts/changes.sh
   # skips them only on a PR whose every changed file is on its infra/docs list, and fails
   # safe to running them. The ci-scripts job tests it.
   changes:
@@ -42,7 +42,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: .github/scripts/changes.sh >> "$GITHUB_OUTPUT"
 
-  build:
+  unit:
     needs: changes
     if: needs.changes.outputs.app != 'false'
     runs-on: ubuntu-latest
@@ -51,7 +51,9 @@ jobs:
       - uses: actions/checkout@v7
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
-      # Builds docker-bake.hcl's `base` target from the checkout. Layers are cached in the GitHub Actions cache backend.
+      # Builds docker-bake.hcl's `base` target from the checkout. Layers are cached in the
+      # GitHub Actions cache backend; only this job writes them, so the e2e shards, which read
+      # them at the same time, don't race on the cache.
       # docker-compose.ci.yml runs the tests on universiteams/api:latest.
       - name: Build image to be cached
         uses: docker/bake-action@v7
@@ -64,15 +66,58 @@ jobs:
             base.cache-from=type=gha
             base.cache-to=type=gha,mode=max
       - name: 'Create docker.test.env file'
-        run: |
-          chmod +x ./create-test-env-file.sh
-          ./create-test-env-file.sh
+        run: ./create-test-env-file.sh
       - name: 'Run Unit Tests'
         run: docker compose -p ci -f docker-compose.ci.yml run --rm --no-deps test npm run test
+
+  # The E2E suites, split across parallel jobs, each with its own Postgres and Redis on its
+  # own runner. .github/scripts/e2e-shard.sh gives shard i of N every N-th suite of the sorted
+  # list, so each suite runs in exactly one shard. N is the number of jobs in the matrix,
+  # and each job's place in it is its shard, whatever the shard list holds: pick N so the
+  # slowest shard stays short (README, "Test").
+  e2e:
+    needs: changes
+    if: needs.changes.outputs.app != 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+      # The same image as the unit job, from the cache it writes. When that cache is cold, as
+      # on a PR that changes package.json or package-lock.json, each shard builds the image
+      # itself.
+      - name: Build image from the cache
+        uses: docker/bake-action@v7
+        with:
+          source: .
+          targets: base
+          load: true
+          set: |
+            base.tags=universiteams/api:latest
+            base.cache-from=type=gha
+      - name: 'Create docker.test.env file'
+        run: ./create-test-env-file.sh
+      - name: Pick the shard's suites
+        env:
+          JOB_INDEX: ${{ strategy.job-index }}
+          SHARDS: ${{ strategy.job-total }}
+        run: |
+          SHARD=$((JOB_INDEX + 1))
+          docker compose -p ci -f docker-compose.ci.yml run --rm --no-deps test \
+            npx jest --config ./test/jest-e2e.json --listTests > all-suites.txt
+          .github/scripts/e2e-shard.sh "$SHARD" "$SHARDS" < all-suites.txt > suites.txt
+          echo "Shard $SHARD of $SHARDS runs $(wc -l < suites.txt) of the $(wc -l < all-suites.txt) suites:"
+          sed 's|^/home/node/app/||' suites.txt
       - name: 'Run E2E Tests'
         run: |
-          docker compose -p ci -f docker-compose.ci.yml run test npm run test:e2e
-          docker compose -p ci -f docker-compose.ci.yml down
+          mapfile -t suites < suites.txt
+          docker compose -p ci -f docker-compose.ci.yml run --rm test \
+            npm run test:e2e -- --runTestsByPath "${suites[@]}"
 
   lint-and-format:
     needs: changes
@@ -88,6 +133,9 @@ jobs:
           cache: 'npm'
       - name: Install Dependencies
         run: npm ci
+      # ts-jest type-checks only the files a test imports; this covers all of src/ and test/.
+      - name: Type-check
+        run: npm run typecheck
       - name: Run Linter
         run: npm run lint:check
       - name: Check Formatting
@@ -175,7 +223,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      - name: Test changes.sh
+      - name: Test the scripts
         run: python3 -B -m unittest discover -s .github/scripts/tests
 
   # The one required check on main. It waits for every other job, and fails if any of them
@@ -189,7 +237,8 @@ jobs:
     needs:
       - changes
       - ci-scripts
-      - build
+      - unit
+      - e2e
       - lint-and-format
       - terraform
       - alloy
