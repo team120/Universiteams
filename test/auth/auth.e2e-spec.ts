@@ -62,11 +62,17 @@ describe('auth', () => {
     const nestApp = module.createNestApplication();
 
     nestApp.use(cookieParser());
-    await nestApp.init();
+    try {
+      await nestApp.init();
 
-    const dataSource = nestApp.get(DataSource);
-    await dataSource.runMigrations();
-    return { nestApp, dataSource };
+      const dataSource = nestApp.get(DataSource);
+      await dataSource.runMigrations();
+      return { nestApp, dataSource };
+    } catch (error) {
+      // Nothing else holds this app yet: close it so its connections don't keep Jest running
+      await nestApp.close();
+      throw error;
+    }
   };
 
   beforeAll(async () => {
@@ -81,7 +87,7 @@ describe('auth', () => {
     tokenExpirationTimesTesting.restore();
   });
   afterAll(async () => {
-    await app.close();
+    await app?.close();
   });
 
   describe('login', () => {
@@ -121,10 +127,11 @@ describe('auth', () => {
         process.env.SECURE_COOKIE = 'false';
         suiteApp = app;
         suiteConn = conn;
+        // Swap only once the app is up, so a failed setup leaves the suite's app in place
         ({ nestApp: app, dataSource: conn } = await createApp());
       });
       afterAll(async () => {
-        await app.close();
+        if (app !== suiteApp) await app.close();
         app = suiteApp;
         conn = suiteConn;
         // Assigning undefined would store the string "undefined"
