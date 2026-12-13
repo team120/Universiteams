@@ -20,58 +20,33 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Decides whether the app jobs (build, lint-and-format) run. They're skipped only on a PR
-  # whose every changed file is on the infra/docs list below; anything else runs them, and
-  # so does a push or a manual run. If the PR's files can't be listed, they run too.
+  # Decides whether the app jobs (build, lint-and-format) run: .github/scripts/changes.sh
+  # skips them only on a PR whose every changed file is on its infra/docs list, and fails
+  # safe to running them. Its tests run first, so a broken classifier fails CI.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      contents: read
       pull-requests: read
     outputs:
       app: ${{ steps.files.outputs.app }}
     steps:
+      - uses: actions/checkout@v7
+      - name: Test changes.sh
+        run: python3 -B -m unittest discover -s .github/scripts/tests
       - name: List the PR's changed files
         id: files
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          set -uo pipefail
-          if [[ "$EVENT_NAME" != pull_request ]]; then
-            echo "app=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # A renamed file counts by its old path too: moving a file out of src/ changes the app.
-          if ! files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files?per_page=100" \
-            --jq '.[] | .filename, (.previous_filename // empty)'); then
-            echo "::warning::Couldn't list the PR's files, so the app jobs run."
-            echo "app=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # The API lists at most 3000 files; with more, some went unseen.
-          if [[ -z "$files" ]] || (( $(wc -l <<< "$files") >= 3000 )); then
-            echo "app=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          app=false
-          while IFS= read -r file; do
-            case "$file" in
-              terraform/* | ansible/* | alloy/* | traefik/* | docs/* | *.md | \
-                docker-compose.prod.yml | docker-compose.obs.yml) ;;
-              *)
-                echo "App file changed: $file"
-                app=true
-                break
-                ;;
-            esac
-          done <<< "$files"
-          echo "app=$app" >> "$GITHUB_OUTPUT"
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: .github/scripts/changes.sh >> "$GITHUB_OUTPUT"
 
   build:
     needs: changes
-    if: needs.changes.outputs.app == 'true'
+    if: needs.changes.outputs.app != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -103,7 +78,7 @@ jobs:
 
   lint-and-format:
     needs: changes
-    if: needs.changes.outputs.app == 'true'
+    if: needs.changes.outputs.app != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -198,6 +173,8 @@ jobs:
   # The one required check on main. It waits for every other job, and fails if any of them
   # failed or was cancelled; a skipped job counts as passed. A new job joins it by being
   # added to needs, so jobs can be added, renamed or skipped without editing the ruleset.
+  # It runs on always(), not !cancelled(): a cancelled run must leave it failed or
+  # cancelled, because a skipped required check would satisfy the ruleset.
   ci-passed:
     name: CI passed
     if: always()
@@ -210,13 +187,13 @@ jobs:
       - ansible-lint
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions: {}
     steps:
       - name: Check every job's result
         env:
           NEEDS: ${{ toJSON(needs) }}
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
-          if jq -e 'any(.[]; .result != "success" and .result != "skipped")' <<< "$NEEDS" > /dev/null; then
-            echo "::error::A job failed or was cancelled."
-            exit 1
-          fi
+          # Fails closed: an error in jq fails the check too.
+          jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<< "$NEEDS" > /dev/null ||
+            { echo "::error::A job failed or was cancelled."; exit 1; }

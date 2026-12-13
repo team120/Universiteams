@@ -292,21 +292,24 @@ make format-check
 
 ## Continuous integration
 
-The **Universiteams CI** workflow (`.github/workflows/ci.yml`) runs on every PR to `main`, on every push to `main`, and by hand. Its jobs run in parallel:
+The **Universiteams CI** workflow (`.github/workflows/ci.yml`) runs on every PR to `main`, on every push to `main`, and by hand from the Actions tab. Its jobs run in parallel:
 
-- `build`: builds the image's `base` stage, then runs the unit and E2E tests (as `make test` and `make e2e` do, with `docker-compose.ci.yml`).
+- `changes`: decides whether the app jobs run, with `.github/scripts/changes.sh`, after running that script's tests. It takes a few seconds, and the app jobs start when it ends.
+- `build`: builds the image's `base` stage, then runs the unit and E2E tests, as `make test` and `make e2e` do, but on `docker-compose.ci.yml` where `make` uses `docker-compose.test.yml`. The two files run the same Postgres and Redis.
 - `lint-and-format`: as `make lint-check` and `make format-check` do.
-- `terraform`, `alloy` and `ansible-lint`: check `terraform/`, `alloy/` and `ansible/`.
+- `terraform`: checks both Terraform root modules, `terraform/` and `terraform/grafana/`.
+- `alloy`: checks `alloy/config.alloy`, and that the Grafana dashboards and alerts in `terraform/grafana/` query only metrics Alloy sends.
+- `ansible-lint`: lints and tests `ansible/`.
 
-`build` and `lint-and-format` are the app jobs. On a PR, they're skipped when every changed file is one of these:
+`build` and `lint-and-format` are the app jobs. On a PR, they're skipped when every changed file is one of these, and isn't a `.ts` or `.js` file:
 
 - under `terraform/`, `ansible/`, `alloy/`, `traefik/` or `docs/`;
 - a Markdown file;
 - `docker-compose.prod.yml` or `docker-compose.obs.yml`.
 
-Any other file runs them, `.github/workflows/` included, and so does every push to `main`. The infra jobs always run.
+Any other file runs them, `.github/` included. So does every push to `main` and every manual run, and so does a PR whose files can't be listed or whose head moved while they were. The infra jobs always run. To change the list, edit `changes.sh` and its tests in `.github/scripts/tests/`.
 
-**`CI passed` is the only required check on `main`.** It waits for every other job, fails if any of them failed or was cancelled, and counts a skipped job as passed. A new job joins it by being added to its `needs`.
+**`CI passed` is meant to be the only required check on `main`.** It waits for every other job, fails if any of them failed or was cancelled, and counts a skipped job as passed. A new job joins it by being added to its `needs`. The `main` ruleset should be switched to require only `CI passed` once this workflow is merged; until then it requires the old checks.
 
 A new push to a PR cancels the PR's older run. Runs on `main` are never cancelled.
 
