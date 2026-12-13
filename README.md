@@ -294,7 +294,8 @@ make format-check
 
 The **Universiteams CI** workflow (`.github/workflows/ci.yml`) runs on every PR to `main`, on every push to `main`, and by hand from the Actions tab. Its jobs run in parallel:
 
-- `changes`: decides whether the app jobs run, with `.github/scripts/changes.sh`, after running that script's tests. It takes a few seconds, and the app jobs start when it ends.
+- `changes`: decides whether the app jobs run, with `.github/scripts/changes.sh`. It takes a few seconds, and the app jobs start when it ends.
+- `ci-scripts`: runs the tests in `.github/scripts/tests/`.
 - `build`: builds the image's `base` stage, then runs the unit and E2E tests, as `make test` and `make e2e` do, but on `docker-compose.ci.yml` where `make` uses `docker-compose.test.yml`. The two files run the same Postgres and Redis.
 - `lint-and-format`: as `make lint-check` and `make format-check` do.
 - `terraform`: checks both Terraform root modules, `terraform/` and `terraform/grafana/`.
