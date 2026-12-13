@@ -13,9 +13,40 @@ on:
 permissions:
   contents: read
 
+# A new push to a PR cancels the PR's older run. Every other run has a group of its own, so
+# runs on main are never cancelled, nor queued behind one another.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  build:
+  # Decides whether the app jobs (build, lint-and-format) run: .github/scripts/changes.sh
+  # skips them only on a PR whose every changed file is on its infra/docs list, and fails
+  # safe to running them. The ci-scripts job tests it.
+  changes:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      app: ${{ steps.files.outputs.app }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: List the PR's changed files
+        id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: .github/scripts/changes.sh >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: changes
+    if: needs.changes.outputs.app != 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - name: Set up Docker Buildx
@@ -44,8 +75,10 @@ jobs:
           docker compose -p ci -f docker-compose.ci.yml down
 
   lint-and-format:
-    needs: build
+    needs: changes
+    if: needs.changes.outputs.app != 'false'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - name: Set up Node.js
@@ -64,6 +97,7 @@ jobs:
   # mocked providers.
   terraform:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -94,6 +128,7 @@ jobs:
   # promtool's tests of the alerts, with the Prometheus that docker-compose.obs.yml runs.
   alloy:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - name: Find the Alloy image
@@ -113,6 +148,7 @@ jobs:
   # and tests which playbook installs what.
   ansible-lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: ansible
@@ -131,3 +167,42 @@ jobs:
         run: ansible-lint
       - name: Test the playbooks
         run: python -B -m unittest discover -s tests
+
+  # Tests the scripts in .github/scripts/. It runs beside the other jobs, off the app jobs'
+  # path, and the gate fails if it does, so a PR that breaks changes.sh can't merge.
+  ci-scripts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test changes.sh
+        run: python3 -B -m unittest discover -s .github/scripts/tests
+
+  # The one required check on main. It waits for every other job, and fails if any of them
+  # failed or was cancelled; a skipped job counts as passed. A new job joins it by being
+  # added to needs, so jobs can be added, renamed or skipped without editing the ruleset.
+  # It runs on always(), not !cancelled(): a cancelled run must leave it failed or
+  # cancelled, because a skipped required check would satisfy the ruleset.
+  ci-passed:
+    name: CI passed
+    if: always()
+    needs:
+      - changes
+      - ci-scripts
+      - build
+      - lint-and-format
+      - terraform
+      - alloy
+      - ansible-lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Check every job's result
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          # Fails closed: an error in jq fails the check too.
+          jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<< "$NEEDS" > /dev/null ||
+            { echo "::error::A job failed or was cancelled."; exit 1; }
