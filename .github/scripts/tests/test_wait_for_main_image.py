@@ -1,10 +1,11 @@
 """Tests for .github/scripts/wait-for-main-image.sh, which waits for main's image before a promotion.
 
 Run with: python3 -m unittest discover -s .github/scripts/tests
-Stubs on PATH play the APIs. `gh` prints the next state of STUB_CI for a check-runs call and
-of STUB_PUBLISH for an actions/runs call; `docker` prints the next entry of STUB_IMAGE for an
-inspect of the sha tag ("missing" fails it), and an index with STUB_PLATFORMS for --raw.
-Each list is comma-separated, and its last entry repeats.
+Stubs on PATH play the APIs. `gh` prints the next response of STUB_CI for a check-runs call and
+of STUB_PUBLISH for an actions/runs call, as the API's JSON, so the script's jq filters run; the
+string "fail" makes it fail. `docker` prints the next entry of STUB_IMAGE for an inspect of the
+sha tag ("missing" fails it), and STUB_INDEX for --raw. Each list is a JSON array whose last
+entry repeats. The tests give states as "<status> <conclusion>" or "none", or raw API responses.
 """
 
 import json
@@ -20,15 +21,14 @@ SHA = "0123456789abcdef0123456789abcdef01234567"
 IMAGE = "ghcr.io/team120/universiteams-api"
 DIGEST = "sha256:" + "a" * 64
 
-# Prints the next entry of the comma-separated list in env var $1, counting calls in $STUB_DIR/$1.
+# Prints the next entry of the JSON array in env var $1, counting calls in $STUB_DIR/$1.
 NEXT = textwrap.dedent(
     """\
     next() {
       local count_file="$STUB_DIR/$1" n
       n=$(cat "$count_file" 2> /dev/null || echo 0)
       echo $((n + 1)) > "$count_file"
-      IFS=',' read -ra items <<< "${!1}"
-      echo "${items[$n]:-${items[-1]}}"
+      jq -r --argjson n "$n" '.[$n] // .[-1] | if type == "string" then . else tojson end' <<< "${!1}"
     }
     """
 )
@@ -68,6 +68,43 @@ STUB_DOCKER = (
 )
 
 
+def check_runs(state):
+    """The check-runs API's answer for a `CI passed` state, or the state itself if it's raw."""
+    if not isinstance(state, str) or state == "fail":
+        return state
+    if state == "none":
+        return {"total_count": 0, "check_runs": []}
+    status, conclusion = state.split(" ")
+    run = {
+        "name": "CI passed",
+        "app": {"slug": "github-actions"},
+        "started_at": "2026-12-13T20:00:00Z",
+        "status": status,
+        "conclusion": None if conclusion == "null" else conclusion,
+    }
+    return {"total_count": 1, "check_runs": [run]}
+
+
+def workflow_runs(state):
+    """The actions/runs API's answer for a CD run state on main, or the state itself if it's raw."""
+    if not isinstance(state, str) or state == "fail":
+        return state
+    if state == "none":
+        return {"total_count": 0, "workflow_runs": []}
+    status, conclusion = state.split(" ")
+    run = {
+        "path": ".github/workflows/cd.yml",
+        "created_at": "2026-12-13T20:00:00Z",
+        "status": status,
+        "conclusion": None if conclusion == "null" else conclusion,
+    }
+    return {"total_count": 1, "workflow_runs": [run]}
+
+
+def states(value):
+    return value.split(",") if isinstance(value, str) else value
+
+
 def index(platforms):
     manifests = [{"platform": {"os": p.split("/")[0], "architecture": p.split("/")[1]}} for p in platforms]
     # BuildKit's attestation manifests come as unknown/unknown.
@@ -91,6 +128,7 @@ class WaitForMainImageTest(unittest.TestCase):
         image=DIGEST,
         platforms=("linux/amd64", "linux/arm64"),
         timeout=60,
+        no_run=60,
     ):
         env = {
             "PATH": f"{self.tmp.name}:{os.environ['PATH']}",
@@ -98,11 +136,12 @@ class WaitForMainImageTest(unittest.TestCase):
             "SHA": SHA,
             "IMAGE": IMAGE,
             "TIMEOUT_SECONDS": str(timeout),
+            "NO_RUN_SECONDS": str(no_run),
             "POLL_SECONDS": "0",
             "STUB_DIR": self.tmp.name,
-            "STUB_CI": ci,
-            "STUB_PUBLISH": publish,
-            "STUB_IMAGE": image,
+            "STUB_CI": json.dumps([check_runs(s) for s in states(ci)]),
+            "STUB_PUBLISH": json.dumps([workflow_runs(s) for s in states(publish)]),
+            "STUB_IMAGE": json.dumps(image.split(",")),
             "STUB_INDEX": index(platforms),
         }
         return subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True, text=True)
@@ -163,6 +202,65 @@ class WaitForMainImageTest(unittest.TestCase):
 
     def test_unreadable_api_keeps_waiting(self):
         result = self.run_script(ci="fail,completed success", publish="fail")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), f"digest={DIGEST}")
+
+    def test_ci_reads_the_newest_github_actions_run(self):
+        def run(app, started, status, conclusion):
+            return {"app": {"slug": app}, "started_at": started, "status": status, "conclusion": conclusion}
+
+        # Another app's success doesn't count, and a re-run that passed outranks an older failure.
+        failed_then_passed = {
+            "check_runs": [
+                run("github-actions", "2026-12-13T21:00:00Z", "completed", "success"),
+                run("github-actions", "2026-12-13T20:00:00Z", "completed", "failure"),
+                run("other-ci", "2026-12-13T22:00:00Z", "completed", "failure"),
+            ]
+        }
+        self.assertEqual(self.run_script(ci=[failed_then_passed]).returncode, 0)
+
+        only_other_app = {"check_runs": [run("other-ci", "2026-12-13T22:00:00Z", "completed", "success")]}
+        result = self.run_script(ci=[only_other_app], timeout=0)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("CI passed (none)", result.stderr)
+
+        newest_failed = {
+            "check_runs": [
+                run("github-actions", "2026-12-13T20:00:00Z", "completed", "success"),
+                run("github-actions", "2026-12-13T21:00:00Z", "completed", "failure"),
+            ]
+        }
+        result = self.run_script(ci=[newest_failed], timeout=3600)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("CI passed ended failure", result.stderr)
+
+    def test_publish_reads_only_cd_runs(self):
+        def run(path, created, conclusion):
+            return {"path": path, "created_at": created, "status": "completed", "conclusion": conclusion}
+
+        # CI's failed run on the same commit isn't CD's, and CD's newer re-run wins.
+        runs = {
+            "workflow_runs": [
+                run(".github/workflows/ci.yml", "2026-12-13T22:00:00Z", "failure"),
+                run(".github/workflows/cd.yml", "2026-12-13T20:00:00Z", "failure"),
+                run(".github/workflows/cd.yml", "2026-12-13T21:00:00Z", "success"),
+            ]
+        }
+        self.assertEqual(self.run_script(publish=[runs]).returncode, 0)
+
+        only_ci = {"workflow_runs": [run(".github/workflows/ci.yml", "2026-12-13T22:00:00Z", "failure")]}
+        result = self.run_script(publish=[only_ci], image="missing", timeout=0)
+        self.assertIn("main's CD run: none", result.stderr)
+
+    def test_no_cd_run_on_main_fails_with_what_to_do(self):
+        result = self.run_script(publish="none", image="missing", no_run=0, timeout=3600)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("main has no CD run for it", result.stderr)
+        self.assertIn("Run Universiteams CD by hand on a branch at that commit", result.stderr)
+
+    def test_an_image_without_a_cd_run_on_main_is_promoted(self):
+        # As after a hand-run CD on a branch at the commit.
+        result = self.run_script(publish="none", no_run=0)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), f"digest={DIGEST}")
 

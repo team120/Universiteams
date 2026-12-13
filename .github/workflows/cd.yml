@@ -35,7 +35,6 @@ jobs:
     timeout-minutes: 5
     outputs:
       mode: ${{ steps.plan.outputs.mode }}
-      started: ${{ steps.plan.outputs.started }}
     steps:
       - name: Choose what to do
         id: plan
@@ -43,7 +42,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
         run: |
-          echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"
           if [ -n "$VERSION" ]; then
             mode=rollback
           elif [ "$GITHUB_REF" = refs/heads/main ]; then
@@ -98,9 +96,9 @@ jobs:
           username: ${{ github.repository_owner }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-  # Releases the image that main built and tested: waits until the commit's CI passed and its
-  # sha-<commit> image exists (.github/scripts/wait-for-main-image.sh), then adds the version's
-  # tags to that digest. Nothing is built, so the release is the image CI tested.
+  # Releases the image that main built from this commit: waits until the commit's CI passed and
+  # its sha-<commit> image exists (.github/scripts/wait-for-main-image.sh), then adds the version's
+  # tags to that digest. Nothing is rebuilt, so the release is the image main published.
   promote:
     needs: plan
     if: ${{ needs.plan.outputs.mode == 'promote' }}
@@ -166,6 +164,9 @@ jobs:
         ((needs.promote.result == 'success' || needs.build.result == 'success') && !contains(github.ref_name, '-'))
       ) }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read # to check out the playbook
+      actions: read # to read when this run was created
     environment:
       name: production
       url: https://api.universiteams.com
@@ -250,11 +251,13 @@ jobs:
             --private-key ~/.ssh/deploy_key \
             -e api_tag="$VERSION" \
             -e allow_downgrade="$ALLOW_DOWNGRADE"
-      # A tag's run starts within seconds of the tag's push, so this is the time from tag to deployed.
+      # A tag's run is created within seconds of the tag's push, and keeps that time when it's
+      # re-run, so this is the time from tag to deployed, waits and re-runs included.
       - name: Record the time to deploy
         env:
-          STARTED: ${{ needs.plan.outputs.started }}
+          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          elapsed=$(($(date +%s) - STARTED))
-          echo "$VERSION deployed $((elapsed / 60)) min $((elapsed % 60)) s after this run started." | tee -a "$GITHUB_STEP_SUMMARY"
+          created=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
+          elapsed=$(($(date +%s) - $(date -d "$created" +%s)))
+          echo "$VERSION deployed $((elapsed / 60)) min $((elapsed % 60)) s after this run was created ($created)." | tee -a "$GITHUB_STEP_SUMMARY"

@@ -157,8 +157,8 @@ Releases don't need a local push. The CD workflow builds each image once, on `ma
 - **A release tag on a commit on `main`** builds nothing. It waits until that commit's `CI passed` check succeeds and its `sha-<commit>` image exists, then adds the version's tags to that same image:
   - `v1.9.0`: `1.9.0` and `latest`, then deploys;
   - `v1.9.0-rc.1` (a prerelease): `1.9.0-rc.1` only, and doesn't deploy.
-- **A release tag on a commit that isn't on `main`** builds that commit and pushes the same tags plus `sha-<commit>`, reading `main`'s cache without writing its own.
-- **A manual run on any other ref**, such as a branch, pushes only the sha tag and doesn't deploy.
+- **A release tag on a commit that isn't on `main`** builds that commit and pushes the same tags plus `sha-<commit>`, reading `main`'s cache without writing its own. A stable one then deploys.
+- **A manual run without a version** does what a push of its ref does. On any other ref, such as a branch, it pushes only the sha tag and doesn't deploy. With a version, it's a rollback, and only on a release tag (see [Deploying](#deploying)).
 
 ### Infrastructure
 
@@ -171,10 +171,11 @@ Production runs on an Oracle Cloud (OCI) Always Free Ampere A1 VM in `ca-montrea
 
 [release-please](https://github.com/googleapis/release-please-action) prepares each release from the Conventional Commits merged to `main`, which are the squash-merged PR titles. After each merge, the **Universiteams Release** workflow keeps a release PR open, titled like `chore(main): release 1.10.0`. It holds the next version, its `CHANGELOG.md` entry, and the `version` in `package.json` and `package-lock.json`. CI runs on it like on any PR.
 
-**To release**, merge the release PR. The workflow then tags the merge commit (`v1.10.0`) and publishes a GitHub release, and the tag starts CD. The merge also starts CI and CD's build on `main`, and the tag's run waits for both, up to 20 minutes. Then it tags the merge commit's image `1.10.0` and `latest` and deploys it. The run's summary shows how long it took from the tag to deployed.
+**To release**, merge the release PR. The workflow then tags the merge commit (`v1.10.0`) and publishes a GitHub release, and the tag starts CD. The merge also starts CI and CD's build on `main`, and the tag's run waits for both, up to 20 minutes. Then it tags the merge commit's image `1.10.0` and `latest` and deploys it. The deploy job's summary shows how long it took from the tag to deployed.
 
 - **If the tag's run is still waiting**, `main`'s CI or build hasn't finished: their runs are under Actions on the merge commit.
 - **If it gave up after 20 minutes**, or `main`'s build failed, re-run what didn't finish, then re-run the tag's run.
+- **If it says `main` has no CD run for the commit**, as for a commit pushed to `main` together with others, run **Universiteams CD** by hand on a branch at that commit. That pushes its `sha-<commit>` image; then re-run the tag's run.
 - **If the merge commit's CI failed**, the tag's run stops at once, without tagging or deploying, and says so. Re-run CI if the failure was a fluke, then the tag's run. Otherwise fix `main` and release again.
 
 - `feat` bumps the minor version, `fix` the patch, and a breaking change (`feat!:`, or a `BREAKING CHANGE:` footer) the major.
@@ -200,7 +201,7 @@ The `release tags` ruleset lets only admins and the App create, move or delete `
 
 ### Deploying
 
-A release tag such as `v1.10.0` deploys, with Ansible, the image that `main` built and CI tested for that commit. Only the CD workflow deploys; to roll back, run it by hand with an older version (see [`ansible/README.md`](ansible/README.md)).
+A release tag such as `v1.10.0` deploys, with Ansible, the image that `main` built from that commit once its CI passed. Only the CD workflow deploys; to roll back, run it by hand with an older version (see [`ansible/README.md`](ansible/README.md)).
 
 ### Observability
 
