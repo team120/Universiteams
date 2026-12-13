@@ -61,7 +61,7 @@ Docker is held at the versions in `group_vars/all.yml`. To upgrade it, change th
 
 ## Deploy
 
-Only the **Universiteams CD** workflow deploys, so deploys never overlap and always run the reviewed workflow. It deploys each stable release tag (`v1.9.0`) after building its image. `deploy.yml` refuses to run outside GitHub Actions, and refuses a version older than the deployed one unless it's a rollback (below), so a release whose build finished late can't replace a newer one. The **production** environment needs these secrets:
+Only the **Universiteams CD** workflow deploys, so deploys never overlap and always run the reviewed workflow. It deploys each stable release tag (`v1.9.0`) once its image is published. `deploy.yml` refuses to run outside GitHub Actions, and refuses a version older than the deployed one unless it's a rollback (below), so a release whose build finished late can't replace a newer one. The **production** environment needs these secrets:
 
 | Secret | Value |
 | :----- | :---- |
