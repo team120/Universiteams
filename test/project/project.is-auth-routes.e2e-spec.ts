@@ -14,7 +14,7 @@ describe('Project Actions (e2e)', () => {
   let conn: DataSource;
   let tokenExpirationTimes: TokenExpirationTimesFake;
 
-  beforeEach(async () => {
+  beforeAll(async () => {
     const testingAppCreationResult = await createProjectTestingApp();
     app = testingAppCreationResult.app;
     app.use(cookieParser());
@@ -27,7 +27,13 @@ describe('Project Actions (e2e)', () => {
     tokenExpirationTimes = testingAppCreationResult.tokenExpirationTimesTesting;
   });
 
-  afterEach(async () => {
+  afterEach(() => {
+    // The app, and so this fake, now lives for the whole suite: a test that
+    // fails between set() and restore() must not change the next test's tokens
+    tokenExpirationTimes.restore();
+  });
+
+  afterAll(async () => {
     await app.close();
   });
 

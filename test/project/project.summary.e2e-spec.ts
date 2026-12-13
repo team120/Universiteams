@@ -30,7 +30,7 @@ describe('Project list summary (e2e)', () => {
   const listedProject = async (id: number) =>
     (await listProjects()).find((project) => project.id === id);
 
-  beforeEach(async () => {
+  beforeAll(async () => {
     const testingAppCreationResult = await createProjectTestingApp();
     app = testingAppCreationResult.app;
 
@@ -38,6 +38,9 @@ describe('Project list summary (e2e)', () => {
 
     conn = app.get(DataSource);
     await conn.runMigrations();
+  });
+
+  beforeEach(async () => {
     originalDescriptions = new Map();
   });
 
@@ -46,6 +49,9 @@ describe('Project list summary (e2e)', () => {
     for (const [id, description] of originalDescriptions) {
       await conn.getRepository(Project).update(id, { description });
     }
+  });
+
+  afterAll(async () => {
     await app.close();
   });
 

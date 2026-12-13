@@ -10,7 +10,7 @@ describe('Search materialized views (e2e)', () => {
   let app: INestApplication;
   let conn: DataSource;
 
-  beforeEach(async () => {
+  beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [...commonImportsArray],
     }).compile();
@@ -22,7 +22,7 @@ describe('Search materialized views (e2e)', () => {
     await conn.runMigrations();
   });
 
-  afterEach(async () => {
+  afterAll(async () => {
     await app.close();
   });
 

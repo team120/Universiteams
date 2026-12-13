@@ -25,7 +25,7 @@ describe('Project creation (e2e)', () => {
     researchDepartmentsIds: [1],
   });
 
-  beforeEach(async () => {
+  beforeAll(async () => {
     const testingAppCreationResult = await createProjectTestingApp();
     app = testingAppCreationResult.app;
     app.use(cookieParser());
@@ -34,7 +34,9 @@ describe('Project creation (e2e)', () => {
 
     conn = app.get(DataSource);
     await conn.runMigrations();
+  });
 
+  beforeEach(async () => {
     const res = await request(app.getHttpServer())
       .post('/auth/login')
       .send({ email: 'user1@example.com', password: 'Password_1' });
@@ -44,6 +46,9 @@ describe('Project creation (e2e)', () => {
   afterEach(async () => {
     // The e2e suites share one database: don't leave a seed project deleted
     await conn.getRepository(Project).restore(1);
+  });
+
+  afterAll(async () => {
     await app.close();
   });
 

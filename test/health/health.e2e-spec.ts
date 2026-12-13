@@ -11,7 +11,7 @@ import { commonImportsArray } from '../utils/common-imports.e2e';
 describe('Health (e2e)', () => {
   let app: INestApplication;
 
-  beforeEach(async () => {
+  beforeAll(async () => {
     const moduleFixture = await Test.createTestingModule({
       imports: [...commonImportsArray, HealthModule],
     }).compile();
@@ -22,6 +22,9 @@ describe('Health (e2e)', () => {
 
   afterEach(async () => {
     jest.restoreAllMocks();
+  });
+
+  afterAll(async () => {
     await app.close();
   });
 

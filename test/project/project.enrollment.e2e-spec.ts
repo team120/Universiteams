@@ -54,7 +54,7 @@ describe('Project enrollments (e2e)', () => {
       relations: { sender: true },
     });
 
-  beforeEach(async () => {
+  beforeAll(async () => {
     const testingAppCreationResult = await createProjectTestingApp();
     app = testingAppCreationResult.app;
     app.use(cookieParser());
@@ -62,7 +62,9 @@ describe('Project enrollments (e2e)', () => {
 
     conn = app.get(DataSource);
     await conn.runMigrations();
+  });
 
+  beforeEach(async () => {
     initialProject = await getProject();
   });
 
@@ -80,6 +82,9 @@ describe('Project enrollments (e2e)', () => {
       userCount: initialProject.userCount,
       requestEnrollmentCount: initialProject.requestEnrollmentCount,
     });
+  });
+
+  afterAll(async () => {
     await app.close();
   });
 

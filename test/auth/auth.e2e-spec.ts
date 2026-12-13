@@ -45,7 +45,7 @@ describe('auth', () => {
     },
   });
 
-  beforeEach(async () => {
+  const createApp = async () => {
     const module = await createAuthTestModule()
       .overrideProvider(SendGridEmailSender)
       .useValue({})
@@ -59,18 +59,28 @@ describe('auth', () => {
       .useValue(tokenExpirationTimesTesting)
       .compile();
 
-    app = module.createNestApplication();
+    const nestApp = module.createNestApplication();
 
-    app.use(cookieParser());
-    await app.init();
+    nestApp.use(cookieParser());
+    await nestApp.init();
 
-    conn = app.get(DataSource);
-    await conn.runMigrations();
+    const dataSource = nestApp.get(DataSource);
+    await dataSource.runMigrations();
+    return { nestApp, dataSource };
+  };
+
+  beforeAll(async () => {
+    ({ nestApp: app, dataSource: conn } = await createApp());
   });
   afterEach(async () => {
     for (const emailSenderMock of emailSendersMock) {
       emailSenderMock.sendMail.mockReset();
     }
+    // The fake lives for the whole suite: a test that fails between set() and
+    // restore() must not change the next test's token lifetimes
+    tokenExpirationTimesTesting.restore();
+  });
+  afterAll(async () => {
     await app.close();
   });
 
@@ -102,12 +112,21 @@ describe('auth', () => {
         SAME_SITE_POLICY: process.env.SAME_SITE_POLICY,
         SECURE_COOKIE: process.env.SECURE_COOKIE,
       };
-      // Runs before the outer beforeEach builds the app
-      beforeAll(() => {
+      let suiteApp: INestApplication;
+      let suiteConn: DataSource;
+      // TokenService reads the cookie settings in its constructor, so these
+      // tests need their own app, built after the variables change
+      beforeAll(async () => {
         process.env.SAME_SITE_POLICY = 'lax';
         process.env.SECURE_COOKIE = 'false';
+        suiteApp = app;
+        suiteConn = conn;
+        ({ nestApp: app, dataSource: conn } = await createApp());
       });
-      afterAll(() => {
+      afterAll(async () => {
+        await app.close();
+        app = suiteApp;
+        conn = suiteConn;
         // Assigning undefined would store the string "undefined"
         for (const [key, value] of Object.entries(originalEnv)) {
           if (value === undefined) delete process.env[key];
