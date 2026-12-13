@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Prints the E2E suites that shard INDEX of TOTAL runs, one path per line.
+#
+# Reads the suites on stdin, one path per line, as `jest --listTests` prints them. Sorts them
+# and gives shard INDEX every TOTAL-th suite from the INDEX-th, so each suite lands in exactly
+# one shard. Jest 27 has no --shard; once #276 brings Jest 30, `--shard=INDEX/TOTAL` replaces
+# this script.
+#
+# Fails, printing nothing, when INDEX and TOTAL aren't numbers with 1 <= INDEX <= TOTAL, a line
+# isn't an E2E suite, or the shard gets no suite: `jest --runTestsByPath` with no path would
+# run every suite.
+# Tests: .github/scripts/tests/test_e2e_shard.py.
+
+set -euo pipefail
+
+usage() {
+  echo "Usage: $0 INDEX TOTAL < suites" >&2
+  exit 2
+}
+
+[[ $# -eq 2 ]] || usage
+index=$1
+total=$2
+[[ "$index" =~ ^[1-9][0-9]*$ && "$total" =~ ^[1-9][0-9]*$ ]] || usage
+((index <= total)) || usage
+
+# Blank lines and Windows line endings are dropped; the order of the input doesn't matter.
+mapfile -t suites < <(tr -d '\r' | sed '/^[[:space:]]*$/d' | LC_ALL=C sort -u)
+
+for suite in "${suites[@]}"; do
+  if [[ "$suite" != *.e2e-spec.ts ]]; then
+    echo "::error::Not an E2E suite: $suite" >&2
+    exit 1
+  fi
+done
+
+shard=()
+for ((i = index - 1; i < ${#suites[@]}; i += total)); do
+  shard+=("${suites[i]}")
+done
+
+if [[ ${#shard[@]} -eq 0 ]]; then
+  echo "::error::Shard $index of $total gets none of the ${#suites[@]} suites; use fewer shards." >&2
+  exit 1
+fi
+
+printf '%s\n' "${shard[@]}"

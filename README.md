@@ -270,7 +270,14 @@ $ make e2e
 
 # e2e tests [non-interactive debug mode]
 $ make e2e-dg name="jest_test_partial_description"
+
+# type-check src/ and test/ (as CI does)
+$ make typecheck
 ```
+
+`make e2e` runs every E2E suite in one process. CI splits them across the parallel jobs of its `e2e` matrix instead, each with its own Postgres and Redis: `.github/scripts/e2e-shard.sh` sorts the suites that `jest --listTests` prints and gives shard *i* of *N* every *N*-th one, so each suite runs in exactly one shard. *N* is the number of entries in the matrix's `shard` list. Each shard's log lists its suites. A test or hook that runs longer than 60 s fails (`testTimeout` in `test/jest-e2e.json`), so a hung test fails fast rather than at the job's timeout.
+
+The assignment ignores how long each suite takes, so a new suite moves the others between shards. If the slowest `e2e` job gets much slower than the others, change *N*. When Jest 30 comes in (issue #276), `jest --shard=i/N` replaces the script.
 
 ## Lint
 
@@ -298,13 +305,14 @@ The **Universiteams CI** workflow (`.github/workflows/ci.yml`) runs on every PR 
 
 - `changes`: decides whether the app jobs run, with `.github/scripts/changes.sh`. It takes a few seconds, and the app jobs start when it ends.
 - `ci-scripts`: runs the tests in `.github/scripts/tests/`.
-- `build`: builds the image's `base` stage, then runs the unit and E2E tests, as `make test` and `make e2e` do, but on `docker-compose.ci.yml` where `make` uses `docker-compose.test.yml`. The two files run the same Postgres and Redis.
-- `lint-and-format`: as `make lint-check` and `make format-check` do.
+- `unit`: builds the image's `base` stage and runs the unit tests, as `make test` does, but on `docker-compose.ci.yml` where `make` uses `docker-compose.test.yml`. The two files run the same Postgres and Redis. It's the one job that writes the image's layers to the GitHub Actions cache.
+- `e2e`: runs the E2E suites in parallel shards (see Test), each building `base` from that cache.
+- `lint-and-format`: as `make typecheck`, `make lint-check` and `make format-check` do.
 - `terraform`: checks both Terraform root modules, `terraform/` and `terraform/grafana/`.
 - `alloy`: checks `alloy/config.alloy`, and that the Grafana dashboards and alerts in `terraform/grafana/` query only metrics Alloy sends.
 - `ansible-lint`: lints and tests `ansible/`.
 
-`build` and `lint-and-format` are the app jobs. On a PR, they're skipped when every changed file is one of these, and isn't a `.ts` or `.js` file:
+`unit`, `e2e` and `lint-and-format` are the app jobs. On a PR, they're skipped when every changed file is one of these, and isn't a `.ts` or `.js` file:
 
 - under `terraform/`, `ansible/`, `alloy/`, `traefik/` or `docs/`;
 - a Markdown file;
@@ -312,7 +320,7 @@ The **Universiteams CI** workflow (`.github/workflows/ci.yml`) runs on every PR 
 
 Any other file runs them, `.github/` included. So does every push to `main` and every manual run, and so does a PR whose files can't be listed or whose head moved while they were. The infra jobs always run. To change the list, edit `changes.sh` and its tests in `.github/scripts/tests/`.
 
-**`CI passed` is meant to be the only required check on `main`.** It waits for every other job, fails if any of them failed or was cancelled, and counts a skipped job as passed. A new job joins it by being added to its `needs`. The `main` ruleset should be switched to require only `CI passed` once this workflow is merged; until then it requires the old checks.
+**`CI passed` is the only required check on `main`.** It waits for every other job, fails if any of them failed or was cancelled, and counts a skipped job as passed. A new job joins it by being added to its `needs`, so jobs can be added, renamed or split without editing the `main` ruleset.
 
 A new push to a PR cancels the PR's older run. Runs on `main` are never cancelled.
 

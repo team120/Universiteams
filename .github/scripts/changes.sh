@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prints app=true or app=false: whether CI's app jobs (build, lint-and-format) run.
+# Prints app=true or app=false: whether CI's app jobs (unit, e2e, lint-and-format) run.
 #
 # They're skipped only on a PR whose every changed file is on the infra/docs list below.
 # Everything else fails safe to app=true: a push or a manual run, a file list that can't be

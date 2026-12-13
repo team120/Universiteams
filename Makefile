@@ -143,6 +143,11 @@ lint:
 format:
 	docker compose -p dev -f docker-compose.dev.yml run --rm --no-deps app npm run format
 
+.PHONY: typecheck
+## typecheck:   Type-check src/ and test/ with tsc, without emitting (as CI does)
+typecheck:
+	docker compose -p test -f docker-compose.test.yml run --build --rm --no-deps test npm run typecheck
+
 .PHONY: lint-check
 ## lint-check:   Run eslint without fixing (as CI does)
 lint-check:

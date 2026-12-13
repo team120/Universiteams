@@ -7,7 +7,8 @@ Universiteams API: a platform for university research projects. Students and tea
 Tooling runs inside Docker; the host has no `node_modules`. Test and check targets need `docker.test.env` (no secrets); create it once with `./create-test-env-file.sh`.
 
 - Unit tests: `make test` (coverage: `make cov`)
-- E2E tests: `make e2e`
+- E2E tests: `make e2e`, every suite in one process (CI splits them into shards; see the README's "Test")
+- Type-check `src/` and `test/`: `make typecheck` (ts-jest checks only the files a test imports)
 - Lint and format: `make lint-check` and `make format-check` (what CI runs); `make lint` and `make format` apply fixes
 
 ## Conventions
