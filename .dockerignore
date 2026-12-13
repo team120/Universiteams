@@ -19,9 +19,12 @@ docker-bake.hcl
 # Infrastructure
 terraform
 ansible
+alloy
+traefik
 
-# Readme
-README.md
+# Docs: README.md, CHANGELOG.md (which every release changes), AGENTS.md
+docs
+*.md
 
 # OS
 .DS_Store
@@ -34,8 +37,9 @@ README.md
 *.launch
 .settings/
 
-# Environment config
+# Environment config, and the documented examples
 *.env
+*.example
 
 # Scripts
 *.sh

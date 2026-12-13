@@ -136,6 +136,8 @@ $ make dev
 | `prod-local` | Release image for this machine's platform, loaded into Docker |
 | `base` | Test image, the Dockerfile's `base` stage (CI tags and runs it) |
 
+The release image holds the built app and the production dependencies only. Both installs, every dependency for `base` and the production ones for `prod`, use a copy of `package.json` and `package-lock.json` whose `version` is set to 0.0.0, so a release, which changes only `version`, doesn't run them again.
+
 ```bash
 $ make image                  # prod-local, tagged ghcr.io/team120/universiteams-api:latest
 $ make image-push TAG=1.9.0   # prod for both platforms, pushed to GitHub Container Registry
