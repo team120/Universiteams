@@ -17,7 +17,7 @@ describe('User Actions (e2e)', () => {
   let app: INestApplication;
   let conn: DataSource;
 
-  beforeEach(async () => {
+  beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [UserE2EModule],
     }).compile();
@@ -34,6 +34,9 @@ describe('User Actions (e2e)', () => {
     await conn
       .getRepository(Enrollment)
       .delete({ project: { id: projectId }, user: { id: userId } });
+  });
+
+  afterAll(async () => {
     await app.close();
   });
 

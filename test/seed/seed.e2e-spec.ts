@@ -17,7 +17,7 @@ import { User } from '../../src/user/user.entity';
 describe('seed removeSeedDbData e2e', () => {
   let app: INestApplication;
   let conn: DataSource;
-  beforeEach(async () => {
+  beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [...commonImportsArray],
     }).compile();
@@ -34,6 +34,9 @@ describe('seed removeSeedDbData e2e', () => {
     // Restore what the SeedDb migration seeded, which the other suites log in to
     await seed.removeSeedDbData();
     await seed.seedDbData(seedOptions(process.env.NODE_ENV));
+  });
+
+  afterAll(async () => {
     await app.close();
   });
 

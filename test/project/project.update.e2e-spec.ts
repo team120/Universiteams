@@ -20,8 +20,7 @@ describe('Project update (e2e)', () => {
   // Project created by user1, who is its leader
   let ownProject: Project;
 
-  beforeEach(async () => {
-    ownProject = undefined;
+  beforeAll(async () => {
     const testingAppCreationResult = await createProjectTestingApp();
     app = testingAppCreationResult.app;
     app.use(cookieParser());
@@ -30,7 +29,10 @@ describe('Project update (e2e)', () => {
 
     conn = app.get(DataSource);
     await conn.runMigrations();
+  });
 
+  beforeEach(async () => {
+    ownProject = undefined;
     const res = await request(app.getHttpServer())
       .post('/auth/login')
       .send({ email: 'user1@example.com', password: 'Password_1' });
@@ -61,6 +63,9 @@ describe('Project update (e2e)', () => {
         .delete({ project: { id: ownProject.id } });
       await conn.getRepository(Project).delete(ownProject.id);
     }
+  });
+
+  afterAll(async () => {
     await app.close();
   });
 

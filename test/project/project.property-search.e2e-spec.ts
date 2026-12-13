@@ -9,7 +9,7 @@ describe('Project Actions (e2e)', () => {
   let app: INestApplication;
   let conn: DataSource;
 
-  beforeEach(async () => {
+  beforeAll(async () => {
     const testingAppCreationResult = await createProjectTestingApp();
     app = testingAppCreationResult.app;
     app.use(cookieParser());
@@ -20,7 +20,7 @@ describe('Project Actions (e2e)', () => {
     await conn.runMigrations();
   });
 
-  afterEach(async () => {
+  afterAll(async () => {
     await app.close();
   });
 

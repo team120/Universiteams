@@ -45,7 +45,7 @@ describe('auth', () => {
     },
   });
 
-  beforeEach(async () => {
+  const createApp = async () => {
     const module = await createAuthTestModule()
       .overrideProvider(SendGridEmailSender)
       .useValue({})
@@ -59,19 +59,35 @@ describe('auth', () => {
       .useValue(tokenExpirationTimesTesting)
       .compile();
 
-    app = module.createNestApplication();
+    const nestApp = module.createNestApplication();
 
-    app.use(cookieParser());
-    await app.init();
+    nestApp.use(cookieParser());
+    try {
+      await nestApp.init();
 
-    conn = app.get(DataSource);
-    await conn.runMigrations();
+      const dataSource = nestApp.get(DataSource);
+      await dataSource.runMigrations();
+      return { nestApp, dataSource };
+    } catch (error) {
+      // Nothing else holds this app yet: close it so its connections don't keep Jest running
+      await nestApp.close();
+      throw error;
+    }
+  };
+
+  beforeAll(async () => {
+    ({ nestApp: app, dataSource: conn } = await createApp());
   });
   afterEach(async () => {
     for (const emailSenderMock of emailSendersMock) {
       emailSenderMock.sendMail.mockReset();
     }
-    await app.close();
+    // The fake lives for the whole suite: a test that fails between set() and
+    // restore() must not change the next test's token lifetimes
+    tokenExpirationTimesTesting.restore();
+  });
+  afterAll(async () => {
+    await app?.close();
   });
 
   describe('login', () => {
@@ -102,12 +118,22 @@ describe('auth', () => {
         SAME_SITE_POLICY: process.env.SAME_SITE_POLICY,
         SECURE_COOKIE: process.env.SECURE_COOKIE,
       };
-      // Runs before the outer beforeEach builds the app
-      beforeAll(() => {
+      let suiteApp: INestApplication;
+      let suiteConn: DataSource;
+      // TokenService reads the cookie settings in its constructor, so these
+      // tests need their own app, built after the variables change
+      beforeAll(async () => {
         process.env.SAME_SITE_POLICY = 'lax';
         process.env.SECURE_COOKIE = 'false';
+        suiteApp = app;
+        suiteConn = conn;
+        // Swap only once the app is up, so a failed setup leaves the suite's app in place
+        ({ nestApp: app, dataSource: conn } = await createApp());
       });
-      afterAll(() => {
+      afterAll(async () => {
+        if (app !== suiteApp) await app.close();
+        app = suiteApp;
+        conn = suiteConn;
         // Assigning undefined would store the string "undefined"
         for (const [key, value] of Object.entries(originalEnv)) {
           if (value === undefined) delete process.env[key];

@@ -117,7 +117,7 @@ describe('Post comments (e2e)', () => {
       role,
     });
 
-  beforeEach(async () => {
+  beforeAll(async () => {
     const testingAppCreationResult = await createCommentTestingApp();
     app = testingAppCreationResult.app;
     app.use(cookieParser());
@@ -125,7 +125,9 @@ describe('Post comments (e2e)', () => {
 
     conn = app.get(DataSource);
     await conn.runMigrations();
+  });
 
+  beforeEach(async () => {
     seededPostIds = (
       await conn.getRepository(Post).find({ select: { id: true } })
     ).map((post) => post.id);
@@ -158,6 +160,9 @@ describe('Post comments (e2e)', () => {
       project: { id: projectId },
       user: { id: In([outsiderId, adminId]) },
     });
+  });
+
+  afterAll(async () => {
     await app.close();
   });
 

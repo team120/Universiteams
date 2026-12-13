@@ -8,7 +8,7 @@ import { DataSource } from 'typeorm';
 describe('Interest Actions (e2e)', () => {
   let app: INestApplication;
   let conn: DataSource;
-  beforeEach(async () => {
+  beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [InterestE2EModule],
     }).compile();
@@ -21,7 +21,7 @@ describe('Interest Actions (e2e)', () => {
     await conn.runMigrations();
   });
 
-  afterEach(async () => {
+  afterAll(async () => {
     await app.close();
   });
 
