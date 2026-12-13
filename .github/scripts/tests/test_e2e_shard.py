@@ -64,6 +64,9 @@ class E2EShardTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.splitlines(), sorted(SUITES))
 
+    def test_duplicate_lines_count_once(self):
+        self.assertEqual(shard(1, 1, SUITES + SUITES[:2]), sorted(SUITES))
+
     def test_empty_shard_fails(self):
         result = run(len(SUITES) + 1, len(SUITES) + 1, stdin="\n".join(SUITES))
         self.assertNotEqual(result.returncode, 0)
@@ -80,7 +83,8 @@ class E2EShardTest(unittest.TestCase):
         self.assertEqual(result.stdout, "")
 
     def test_bad_arguments_fail(self):
-        for args in [(), (1,), (0, 2), (3, 2), ("a", 2), (1, "b"), (-1, 2), (1, 2, 3)]:
+        bad = [(), (1,), (0, 2), (3, 2), ("a", 2), (1, "b"), (-1, 2), (1, 2, 3), ("01", 2), (1, "08")]
+        for args in bad:
             with self.subTest(args=args):
                 result = run(*args, stdin="\n".join(SUITES))
                 self.assertEqual(result.returncode, 2)

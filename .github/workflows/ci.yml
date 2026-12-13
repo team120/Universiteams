@@ -72,8 +72,9 @@ jobs:
 
   # The E2E suites, split across parallel jobs, each with its own Postgres and Redis on its
   # own runner. .github/scripts/e2e-shard.sh gives shard i of N every N-th suite of the sorted
-  # list, so each suite runs in exactly one shard. N is the number of entries in shard: pick
-  # it so the slowest shard stays short (README, "Test").
+  # list, so each suite runs in exactly one shard. N is the number of jobs in the matrix,
+  # and each job's place in it is its shard, whatever the shard list holds: pick N so the
+  # slowest shard stays short (README, "Test").
   e2e:
     needs: changes
     if: needs.changes.outputs.app != 'false'
@@ -87,8 +88,9 @@ jobs:
       - uses: actions/checkout@v7
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
-      # The same image as the unit job, from the cache it writes. When that cache is cold,
-      # as on a PR that changes the dependencies, each shard builds the image itself.
+      # The same image as the unit job, from the cache it writes. When that cache is cold, as
+      # on a PR that changes package.json or package-lock.json, each shard builds the image
+      # itself.
       - name: Build image from the cache
         uses: docker/bake-action@v7
         with:
@@ -102,9 +104,10 @@ jobs:
         run: ./create-test-env-file.sh
       - name: Pick the shard's suites
         env:
-          SHARD: ${{ matrix.shard }}
+          JOB_INDEX: ${{ strategy.job-index }}
           SHARDS: ${{ strategy.job-total }}
         run: |
+          SHARD=$((JOB_INDEX + 1))
           docker compose -p ci -f docker-compose.ci.yml run --rm --no-deps test \
             npx jest --config ./test/jest-e2e.json --listTests > all-suites.txt
           .github/scripts/e2e-shard.sh "$SHARD" "$SHARDS" < all-suites.txt > suites.txt
