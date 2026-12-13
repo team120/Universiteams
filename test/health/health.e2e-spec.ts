@@ -111,3 +111,4 @@ describe('Health (e2e)', () => {
     });
   });
 });
+const broken: number = "not a number";
