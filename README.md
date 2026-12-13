@@ -290,6 +290,26 @@ make format
 make format-check
 ```
 
+## Continuous integration
+
+The **Universiteams CI** workflow (`.github/workflows/ci.yml`) runs on every PR to `main`, on every push to `main`, and by hand. Its jobs run in parallel:
+
+- `build`: builds the image's `base` stage, then runs the unit and E2E tests (as `make test` and `make e2e` do, with `docker-compose.ci.yml`).
+- `lint-and-format`: as `make lint-check` and `make format-check` do.
+- `terraform`, `alloy` and `ansible-lint`: check `terraform/`, `alloy/` and `ansible/`.
+
+`build` and `lint-and-format` are the app jobs. On a PR, they're skipped when every changed file is one of these:
+
+- under `terraform/`, `ansible/`, `alloy/`, `traefik/` or `docs/`;
+- a Markdown file;
+- `docker-compose.prod.yml` or `docker-compose.obs.yml`.
+
+Any other file runs them, `.github/workflows/` included, and so does every push to `main`. The infra jobs always run.
+
+**`CI passed` is the only required check on `main`.** It waits for every other job, fails if any of them failed or was cancelled, and counts a skipped job as passed. A new job joins it by being added to its `needs`.
+
+A new push to a PR cancels the PR's older run. Runs on `main` are never cancelled.
+
 ## Dependencies
 
 Dependabot version-update PRs are paused (`open-pull-requests-limit: 0` in `.github/dependabot.yml`) until the planned dependency upgrades, which go one major version per PR. To turn them back on, remove that line. Dependabot alerts are a repository setting and are not affected.

@@ -13,9 +13,67 @@ on:
 permissions:
   contents: read
 
+# A new push to a PR cancels the PR's older run. Every other run has a group of its own, so
+# runs on main are never cancelled, nor queued behind one another.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  build:
+  # Decides whether the app jobs (build, lint-and-format) run. They're skipped only on a PR
+  # whose every changed file is on the infra/docs list below; anything else runs them, and
+  # so does a push or a manual run. If the PR's files can't be listed, they run too.
+  changes:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      app: ${{ steps.files.outputs.app }}
+    steps:
+      - name: List the PR's changed files
+        id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -uo pipefail
+          if [[ "$EVENT_NAME" != pull_request ]]; then
+            echo "app=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # A renamed file counts by its old path too: moving a file out of src/ changes the app.
+          if ! files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files?per_page=100" \
+            --jq '.[] | .filename, (.previous_filename // empty)'); then
+            echo "::warning::Couldn't list the PR's files, so the app jobs run."
+            echo "app=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # The API lists at most 3000 files; with more, some went unseen.
+          if [[ -z "$files" ]] || (( $(wc -l <<< "$files") >= 3000 )); then
+            echo "app=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          app=false
+          while IFS= read -r file; do
+            case "$file" in
+              terraform/* | ansible/* | alloy/* | traefik/* | docs/* | *.md | \
+                docker-compose.prod.yml | docker-compose.obs.yml) ;;
+              *)
+                echo "App file changed: $file"
+                app=true
+                break
+                ;;
+            esac
+          done <<< "$files"
+          echo "app=$app" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - name: Set up Docker Buildx
@@ -44,8 +102,10 @@ jobs:
           docker compose -p ci -f docker-compose.ci.yml down
 
   lint-and-format:
-    needs: build
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - name: Set up Node.js
@@ -64,6 +124,7 @@ jobs:
   # mocked providers.
   terraform:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -94,6 +155,7 @@ jobs:
   # promtool's tests of the alerts, with the Prometheus that docker-compose.obs.yml runs.
   alloy:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - name: Find the Alloy image
@@ -113,6 +175,7 @@ jobs:
   # and tests which playbook installs what.
   ansible-lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: ansible
@@ -131,3 +194,29 @@ jobs:
         run: ansible-lint
       - name: Test the playbooks
         run: python -B -m unittest discover -s tests
+
+  # The one required check on main. It waits for every other job, and fails if any of them
+  # failed or was cancelled; a skipped job counts as passed. A new job joins it by being
+  # added to needs, so jobs can be added, renamed or skipped without editing the ruleset.
+  ci-passed:
+    name: CI passed
+    if: always()
+    needs:
+      - changes
+      - build
+      - lint-and-format
+      - terraform
+      - alloy
+      - ansible-lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check every job's result
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          if jq -e 'any(.[]; .result != "success" and .result != "skipped")' <<< "$NEEDS" > /dev/null; then
+            echo "::error::A job failed or was cancelled."
+            exit 1
+          fi
