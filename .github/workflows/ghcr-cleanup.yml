@@ -1,0 +1,74 @@
+name: Universiteams GHCR cleanup
+
+# Deletes old images from ghcr.io/team120/universiteams-api (README, "Building images"):
+# - Keeps every image tagged with a version (1.9.0, 1.9.0-rc.1) or latest, whatever its age:
+#   rollbacks need them. Such an image keeps its sha-<commit> tag too.
+# - Deletes images tagged only sha-<commit> that are older than 30 days, with their platform
+#   images, attestations and signatures.
+#
+# It only lists what it would delete (a dry run) unless deleting is switched on:
+# - on its weekly schedule, by the repository variable GHCR_CLEANUP_DELETE=true;
+# - on a manual run, by unticking "dry run".
+# A PR that changes this file runs it as a dry run, so the PR shows what it would delete.
+# Deleting needs this repository to have the Admin role in the package's "Manage Actions access".
+on:
+  schedule:
+    - cron: '17 6 * * 1' # Mondays, 03:17 in Argentina
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Only list what would be deleted.
+        required: false
+        type: boolean
+        default: true
+  pull_request:
+    branches:
+      - main
+    paths:
+      - .github/workflows/ghcr-cleanup.yml
+
+permissions:
+  contents: read
+
+# The action isn't safe to run twice at once on the same package. PR runs get their own
+# group, because a group keeps only one pending run and a PR push would replace a queued
+# scheduled or manual run.
+concurrency:
+  group: ghcr-cleanup-${{ github.event_name == 'pull_request' && 'pr' || 'live' }}
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      packages: write # to list and delete package versions
+    steps:
+      # Pinned to a commit, as a third-party action that can delete packages (v1.3.0).
+      - uses: dataaxiom/ghcr-cleanup-action@ac45a8c04b1eb4b27974ca79a0a74f344c93664b
+        with:
+          package: universiteams-api
+          # Counted from the version's last update in GHCR (its push, or a tag added later).
+          older-than: 30 days
+          use-regex: true
+          # Anchored, so they never match the sha256-<digest> tags of signatures and attestations.
+          delete-tags: '^sha-[0-9a-f]{7}$'
+          # Overrides every other rule, and protects the whole image: all its tags, platforms,
+          # attestations and signatures. Versions have no v prefix in the registry. The last
+          # alternative covers pre-releases like 1.10.0-rc.1. Written without nested groups,
+          # because the action rejects nested quantifiers as ReDoS-prone.
+          exclude-tags: '^latest$|^\d+\.\d+\.\d+$|^\d+\.\d+\.\d+-.+$'
+          # Each build also pushes an untagged one-platform index per platform, which keeps
+          # the platform images alive after the tagged index is gone. Deleting those lets
+          # an old image's platform images go too. A release's platform images stay, because
+          # its tagged index still points at them.
+          delete-untagged: true
+          # Signatures and attestations left behind by images deleted earlier.
+          delete-orphaned-images: true
+          # After the run, checks that every multi-arch image still has its platforms.
+          validate: true
+          # Lists the only two cases that delete, so any other event, including one added
+          # later, stays a dry run.
+          dry-run: >-
+            ${{ !((github.event_name == 'schedule' && vars.GHCR_CLEANUP_DELETE == 'true') ||
+              (github.event_name == 'workflow_dispatch' && !inputs.dry-run)) }}

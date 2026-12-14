@@ -47,7 +47,7 @@ What we need:
 **Harder**
 
 - CI and CD still build separately: CI tests the image's `base` stage, while CD builds `prod` for both platforms. So CI's pass vouches for the commit, not for the published image, and arm64 runs no tests.
-- Each merge to `main` adds an image of about 105 MB to GHCR. That's free for a public package; there's no retention policy yet.
+- Each merge to `main` adds an image of about 105 MB to GHCR. That's free for a public package, and a weekly cleanup deletes the ones only tagged `sha-<commit>` after 30 days ([#365](https://github.com/team120/Universiteams/issues/365)).
 - A release waits for `main`'s CI and build, usually a few minutes after the tag. If either is slow or flaky, the tag's run has to be re-run after them.
 - Tags off `main`, which only admins and the release App can create, still rebuild. They should be rare.
 
@@ -55,5 +55,5 @@ What we need:
 
 - Testing the published image itself, such as a smoke test of `sha-<commit>` on both platforms before a release can promote it.
 - The builder signs its attestations with cosign and stores them in the registry, not in GitHub's attestation store, so `gh attestation verify` needs `--bundle-from-oci`. This was already the case before this change; check it on the first promoted release.
-- A retention policy for old `sha-*` images.
+- ~~A retention policy for old `sha-*` images.~~ Done in [#365](https://github.com/team120/Universiteams/issues/365).
 - Once the first release has promoted, delete the old cache entries under `refs/tags/*` (`gh cache delete`).

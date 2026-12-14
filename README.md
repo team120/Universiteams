@@ -160,6 +160,8 @@ Releases don't need a local push. The CD workflow builds each image once, on `ma
 - **A release tag on a commit that isn't on `main`** builds that commit and pushes the same tags plus `sha-<commit>`, reading `main`'s cache without writing its own. A stable one then deploys.
 - **A manual run without a version** does what a push of its ref does. On any other ref, such as a branch, it pushes only the sha tag and doesn't deploy. With a version, it's a rollback, and only on a release tag (see [Deploying](#deploying)).
 
+**Old images are deleted weekly.** The **Universiteams GHCR cleanup** workflow deletes images tagged only `sha-<commit>` once they're 30 days old, with their platform images, attestations and signatures, and the untagged one-platform indexes each build leaves behind. It keeps every image tagged with a version or `latest`, whatever its age, so every release can still be rolled back to. Until the repository variable `GHCR_CLEANUP_DELETE` is `true`, its weekly run only lists what it would delete: check that list in the run's summary first. A manual run deletes when you untick *dry run*. Deleting also needs this repository to have the **Admin** role in the package's *Manage Actions access* settings.
+
 ### Infrastructure
 
 Production runs on an Oracle Cloud (OCI) Always Free Ampere A1 VM in `ca-montreal-1`, with its database and certificates on a separate block volume and a nightly database backup in Object Storage. Two runbooks cover it:
@@ -192,6 +194,8 @@ $ git push origin v1.10.0-rc.1
 ```
 
 CD tags that commit's image `1.10.0-rc.1` without deploying it (see [Building images](#building-images)). release-please ignores the tag, so the changelog and the release PR don't change.
+
+**On a commit more than 30 days old**, the weekly cleanup may have deleted its `sha-<commit>` image, and the tag's run would then wait 20 minutes and give up. Run **Universiteams CD** by hand on a branch at that commit first, then push the tag. Rebuild even if the image is still there: an old sha-only image can be deleted by a cleanup run that's already under way when your tag lands.
 
 #### Release automation setup
 
