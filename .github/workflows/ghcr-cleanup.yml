@@ -49,7 +49,7 @@ jobs:
         with:
           package: universiteams-api
           # Counted from the version's last update in GHCR (its push, or a tag added later).
-          older-than: 30 days
+          older-than: 1 hour # TEST ONLY, reverted next commit
           use-regex: true
           # Anchored, so they never match the sha256-<digest> tags of signatures and attestations.
           delete-tags: '^sha-[0-9a-f]{7}$'
