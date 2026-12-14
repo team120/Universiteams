@@ -195,6 +195,8 @@ $ git push origin v1.10.0-rc.1
 
 CD tags that commit's image `1.10.0-rc.1` without deploying it (see [Building images](#building-images)). release-please ignores the tag, so the changelog and the release PR don't change.
 
+**On a commit more than 30 days old**, the weekly cleanup may have deleted its `sha-<commit>` image, and the tag's run would then wait 20 minutes and give up. Run **Universiteams CD** by hand on a branch at that commit first, then push the tag. Don't push it on a Monday around 06:17 UTC, while the cleanup may be running.
+
 #### Release automation setup
 
 The workflow authenticates as the team120 release GitHub App, because tags and PRs created with the workflow's own `GITHUB_TOKEN` don't start other workflows. The App has read and write access to Contents, Pull requests and Issues, and each run's token is limited to this repository. Its Client ID is the repository variable `RELEASE_APP_CLIENT_ID`, and its private key is the repository secret `RELEASE_APP_PRIVATE_KEY`.

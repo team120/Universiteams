@@ -30,9 +30,11 @@ on:
 permissions:
   contents: read
 
-# The action isn't safe to run twice at once on the same package.
+# The action isn't safe to run twice at once on the same package. PR runs get their own
+# group, because a group keeps only one pending run and a PR push would replace a queued
+# scheduled or manual run.
 concurrency:
-  group: ghcr-cleanup
+  group: ghcr-cleanup-${{ github.event_name == 'pull_request' && 'pr' || 'live' }}
   cancel-in-progress: false
 
 jobs:
@@ -60,7 +62,8 @@ jobs:
           delete-orphaned-images: true
           # After the run, checks that every multi-arch image still has its platforms.
           validate: true
+          # Lists the only two cases that delete, so any other event, including one added
+          # later, stays a dry run.
           dry-run: >-
-            ${{ github.event_name == 'pull_request' ||
-              (github.event_name == 'schedule' && vars.GHCR_CLEANUP_DELETE != 'true') ||
-              (github.event_name == 'workflow_dispatch' && inputs.dry-run) }}
+            ${{ !((github.event_name == 'schedule' && vars.GHCR_CLEANUP_DELETE == 'true') ||
+              (github.event_name == 'workflow_dispatch' && !inputs.dry-run)) }}
