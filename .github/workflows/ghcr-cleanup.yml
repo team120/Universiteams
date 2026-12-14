@@ -58,6 +58,11 @@ jobs:
           # alternative covers pre-releases like 1.10.0-rc.1. Written without nested groups,
           # because the action rejects nested quantifiers as ReDoS-prone.
           exclude-tags: '^latest$|^\d+\.\d+\.\d+$|^\d+\.\d+\.\d+-.+$'
+          # Each build also pushes an untagged one-platform index per platform, which keeps
+          # the platform images alive after the tagged index is gone. Deleting those lets
+          # an old image's platform images go too. A release's platform images stay, because
+          # its tagged index still points at them.
+          delete-untagged: true
           # Signatures and attestations left behind by images deleted earlier.
           delete-orphaned-images: true
           # After the run, checks that every multi-arch image still has its platforms.
