@@ -46,6 +46,7 @@ jobs:
       - uses: dataaxiom/ghcr-cleanup-action@ac45a8c04b1eb4b27974ca79a0a74f344c93664b
         with:
           package: universiteams-api
+          # Counted from the version's last update in GHCR (its push, or a tag added later).
           older-than: 30 days
           use-regex: true
           # Anchored, so they never match the sha256-<digest> tags of signatures and attestations.
@@ -54,7 +55,7 @@ jobs:
           # attestations and signatures. Versions have no v prefix in the registry. The last
           # alternative covers pre-releases like 1.10.0-rc.1. Written without nested groups,
           # because the action rejects nested quantifiers as ReDoS-prone.
-          exclude-tags: '^latest$|^\d+\.\d+\.\d+$|^\d+\.\d+\.\d+-'
+          exclude-tags: '^latest$|^\d+\.\d+\.\d+$|^\d+\.\d+\.\d+-.+$'
           # Signatures and attestations left behind by images deleted earlier.
           delete-orphaned-images: true
           # After the run, checks that every multi-arch image still has its platforms.
