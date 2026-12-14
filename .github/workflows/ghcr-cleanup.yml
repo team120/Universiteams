@@ -51,8 +51,10 @@ jobs:
           # Anchored, so they never match the sha256-<digest> tags of signatures and attestations.
           delete-tags: '^sha-[0-9a-f]{7}$'
           # Overrides every other rule, and protects the whole image: all its tags, platforms,
-          # attestations and signatures. Versions have no v prefix in the registry.
-          exclude-tags: '^(latest|\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?)$'
+          # attestations and signatures. Versions have no v prefix in the registry. The last
+          # alternative covers pre-releases like 1.10.0-rc.1. Written without nested groups,
+          # because the action rejects nested quantifiers as ReDoS-prone.
+          exclude-tags: '^latest$|^\d+\.\d+\.\d+$|^\d+\.\d+\.\d+-'
           # Signatures and attestations left behind by images deleted earlier.
           delete-orphaned-images: true
           # After the run, checks that every multi-arch image still has its platforms.
