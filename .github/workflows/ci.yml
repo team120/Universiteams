@@ -20,9 +20,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Decides whether the app jobs (unit, e2e, lint-and-format) run: .github/scripts/changes.sh
-  # skips them only on a PR whose every changed file is on its infra/docs list, and fails
-  # safe to running them. The ci-scripts job tests it.
+  # Decides whether the app jobs (test-image, unit, e2e, lint-and-format) run:
+  # .github/scripts/changes.sh skips them only on a PR whose every changed file is on its
+  # infra/docs list, and fails safe to running them. The ci-scripts job tests it.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -42,7 +42,10 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: .github/scripts/changes.sh >> "$GITHUB_OUTPUT"
 
-  unit:
+  # Builds docker-bake.hcl's `base` target from the checkout, once per run, and uploads it as
+  # an artifact that the unit and e2e jobs load. Layers are cached in the GitHub Actions
+  # cache backend. docker-compose.ci.yml runs the tests on universiteams/api:latest.
+  test-image:
     needs: changes
     if: needs.changes.outputs.app != 'false'
     runs-on: ubuntu-latest
@@ -51,20 +54,41 @@ jobs:
       - uses: actions/checkout@v7
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
-      # Builds docker-bake.hcl's `base` target from the checkout. Layers are cached in the
-      # GitHub Actions cache backend; only this job writes them, so the e2e shards, which read
-      # them at the same time, don't race on the cache.
-      # docker-compose.ci.yml runs the tests on universiteams/api:latest.
-      - name: Build image to be cached
+      - name: Build the test image
         uses: docker/bake-action@v7
         with:
           source: .
           targets: base
-          load: true
           set: |
             base.tags=universiteams/api:latest
             base.cache-from=type=gha
             base.cache-to=type=gha,mode=max
+            base.output=type=docker,dest=test-image.tar
+      - name: Upload the test image
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-image
+          path: test-image.tar
+          # The layers in the tar are already compressed.
+          compression-level: 0
+          retention-days: 1
+          # "Re-run all jobs" uploads it again.
+          overwrite: true
+
+  unit:
+    needs: [changes, test-image]
+    if: needs.changes.outputs.app != 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Download the test image
+        uses: actions/download-artifact@v8
+        with:
+          name: test-image
+          path: ${{ runner.temp }}
+      - name: Load the test image
+        run: docker load --input "$RUNNER_TEMP/test-image.tar"
       - name: 'Create docker.test.env file'
         run: ./create-test-env-file.sh
       - name: 'Run Unit Tests'
@@ -76,7 +100,7 @@ jobs:
   # and each job's place in it is its shard, whatever the shard list holds: pick N so the
   # slowest shard stays short (README, "Test").
   e2e:
-    needs: changes
+    needs: [changes, test-image]
     if: needs.changes.outputs.app != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -86,20 +110,13 @@ jobs:
         shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v7
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-      # The same image as the unit job, from the cache it writes. When that cache is cold, as
-      # on a PR that changes package.json or package-lock.json, each shard builds the image
-      # itself.
-      - name: Build image from the cache
-        uses: docker/bake-action@v7
+      - name: Download the test image
+        uses: actions/download-artifact@v8
         with:
-          source: .
-          targets: base
-          load: true
-          set: |
-            base.tags=universiteams/api:latest
-            base.cache-from=type=gha
+          name: test-image
+          path: ${{ runner.temp }}
+      - name: Load the test image
+        run: docker load --input "$RUNNER_TEMP/test-image.tar"
       - name: 'Create docker.test.env file'
         run: ./create-test-env-file.sh
       - name: Pick the shard's suites
@@ -237,6 +254,7 @@ jobs:
     needs:
       - changes
       - ci-scripts
+      - test-image
       - unit
       - e2e
       - lint-and-format
