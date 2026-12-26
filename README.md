@@ -39,6 +39,8 @@ $ choco install make
 
 ### NPM
 
+For npm commands outside Docker, use Node.js 24 (`nvm use`).
+
 > Just if you happen to use VSCode linter and formatter extensions
 > Alternatively, using VSCode remote docker container extension might provide the same experience
 
