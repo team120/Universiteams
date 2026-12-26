@@ -32,10 +32,6 @@ export interface IEmailSender {
   sendMail(emailMessage: EmailMessage): Promise<void>;
 }
 
-export interface IEmailService {
-  sendVerificationEmail(user: User): Promise<void>;
-}
-
 // Values interpolated into email HTML come from user input
 const escapeHtml = (value: string) =>
   value
