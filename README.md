@@ -153,16 +153,16 @@ $ docker buildx create --name universiteams --driver docker-container --use --bo
 
 `make image-push` needs `docker login ghcr.io` with a GitHub token that has the `write:packages` scope.
 
-Releases don't need a local push. The CD workflow builds each image once, on `main`, and releases that same image ([ADR-0002](docs/adr/0002-build-once-promote.md)). It authenticates with the workflow's own `GITHUB_TOKEN`.
+Releases don't need a local push. The CD workflow builds each image once and deploys by its recorded digest ([ADR-0002](docs/adr/0002-build-once-promote.md)). It authenticates with the workflow's own `GITHUB_TOKEN`.
 
-- **Every push to `main`** builds its head commit for each platform on a native GitHub runner and pushes `ghcr.io/team120/universiteams-api:sha-<commit>`. It also keeps the build cache, under `main`, for the next build.
-- **A release tag on a commit on `main`** builds nothing. It waits until that commit's `CI passed` check succeeds and its `sha-<commit>` image exists, then adds the version's tags to that same image:
-  - `v1.9.0`: `1.9.0` and `latest`, then deploys;
-  - `v1.9.0-rc.1` (a prerelease): `1.9.0-rc.1` only, and doesn't deploy.
-- **A release tag on a commit that isn't on `main`** builds that commit and pushes the same tags plus `sha-<commit>`, reading `main`'s cache without writing its own. A stable one then deploys without the promotion check above.
-- **A manual run without a version** does what a push of its ref does. On any other ref, such as a branch, it pushes only the sha tag and doesn't deploy. With a version, it's a rollback, and only on a release tag (see [Deploying](#deploying)).
+- **Every push to `main`** builds its head commit for each platform on a native GitHub runner, pushes a short-SHA tag for traceability and records the image digest in that run's `image-digest` artifact. It also keeps the build cache, under `main`, for the next build. The mutable tag is not used to authorize promotion or deployment.
+- **A release tag on a commit on `main`** builds nothing. It waits until that commit's `CI passed` check succeeds and main's CD push run has recorded its digest, then adds the version's tags to that image:
+  - `v1.9.0`: `1.9.0` and `latest`, then deploys the recorded digest;
+  - `v1.9.0-rc.1` (a prerelease): `1.9.0-rc.1` only, records the promoted digest, and doesn't deploy.
+- **A release tag on a commit that isn't on `main`** builds that commit and publishes its version tags, reading `main`'s cache without writing its own. It records the digest in the tag run; a stable one then deploys that digest without the promotion check above.
+- **A manual run without a version** does what a push of its ref does on `main` or a release tag. Other refs, including branches, are refused and cannot build or publish. With a version, a run on a release tag can roll back using the digest recorded by that version's successful release run (see [Deploying](#deploying)).
 
-**Old images are deleted weekly.** The **Universiteams GHCR cleanup** workflow deletes images tagged only `sha-<commit>` once they're 30 days old, with their platform images, attestations and signatures, and the untagged one-platform indexes each build leaves behind. It keeps every image tagged with a version or `latest`, whatever its age, so every release can still be rolled back to. Until the repository variable `GHCR_CLEANUP_DELETE` is `true`, its weekly run only lists what it would delete: check that list in the run's summary first. A manual run deletes when you untick *dry run*. Deleting also needs this repository to have the **Admin** role in the package's *Manage Actions access* settings.
+**Old images are deleted weekly.** The **Universiteams GHCR cleanup** workflow deletes images tagged only `sha-<commit>` once they're 30 days old, with their platform images, attestations and signatures, and the untagged one-platform indexes each build leaves behind. It keeps every image tagged with a version or `latest`, whatever its age. Until the repository variable `GHCR_CLEANUP_DELETE` is `true`, its weekly run only lists what it would delete: check that list in the run's summary first. A manual run deletes when you untick *dry run*. Deleting also needs this repository to have the **Admin** role in the package's *Manage Actions access* settings.
 
 ### Infrastructure
 
@@ -175,11 +175,11 @@ Production runs on an Oracle Cloud (OCI) Always Free Ampere A1 VM in `ca-montrea
 
 [release-please](https://github.com/googleapis/release-please-action) prepares each release from the Conventional Commits merged to `main`, which are the squash-merged PR titles. After each merge, the **Universiteams Release** workflow keeps a release PR open, titled like `chore(main): release 1.10.0`. It holds the next version, its `CHANGELOG.md` entry, and the `version` in `package.json` and `package-lock.json`. CI runs on it like on any PR.
 
-**To release**, merge the release PR. The workflow then tags the merge commit (`v1.10.0`) and publishes a GitHub release, and the tag starts CD. The merge also starts CI and CD's build on `main`. The tag's run waits up to 20 minutes for a passing CI check and the image for both platforms. Then it tags that image `1.10.0` and `latest` and deploys it. The deploy job's summary shows how long it took from the tag to deployed.
+**To release**, merge the release PR. The workflow then tags the merge commit (`v1.10.0`) and publishes a GitHub release, and the tag starts CD. The merge also starts CI and CD's build on `main`. The tag's run waits up to 20 minutes for a passing CI check and main's successful CD run to record its image digest. Then it tags that image `1.10.0` and `latest` and deploys by that digest. The deploy job's summary shows how long it took from the tag to deployed.
 
 - **If the tag's run is still waiting**, its log shows the state of CI and CD under Actions on the merge commit.
 - **If it gave up after 20 minutes**, check whether CI passed and the image is still in the registry. If `main`'s build failed, re-run it, then re-run the tag's run.
-- **If it says `main` has no CD run for the commit**, CI passed, but neither the image nor a main CD run appeared for five minutes. Run **Universiteams CD** by hand on a branch at that commit to publish its `sha-<commit>` image; then re-run the tag's run.
+- **If it says `main` has no CD run for the commit**, CI passed, but no push run on `main` appeared for five minutes, often because several commits were pushed together. Tag the newest commit of that push instead.
 - **If the merge commit's CI failed**, the tag's run stops at once, without tagging or deploying, and says so. Re-run CI if the failure was a fluke, then the tag's run. Otherwise fix `main` and release again.
 
 - `feat` bumps the minor version, `fix` the patch, and a breaking change (`feat!:`, or a `BREAKING CHANGE:` footer) the major.
@@ -197,7 +197,9 @@ $ git push origin v1.10.0-rc.1
 
 CD tags that commit's image `1.10.0-rc.1` without deploying it (see [Building images](#building-images)). release-please ignores the tag, so the changelog and the release PR don't change.
 
-**On a commit more than 30 days old**, the weekly cleanup may have deleted its `sha-<commit>` image, so the tag's run can time out waiting for it. Run **Universiteams CD** by hand on a branch at that commit first, then push the tag. Rebuild even if the image is still there: an old sha-only image can be deleted by a cleanup run that's already under way when your tag lands.
+**On a commit more than 30 days old**, the weekly cleanup may have deleted its short-SHA-only image. Branch runs cannot rebuild or publish it, and the old main run can no longer be re-run; release a newer commit instead. Main's digest artifact is retained for 90 days, but a recorded digest whose image has been deleted can't be promoted.
+
+**To roll back**, run CD on the current release tag with the older stable version. CD finds the successful push run for that release and deploys its recorded digest, not the mutable version tag. The artifact is retained for 90 days; an older release or one made before digest recording can't be rolled back by digest, so release a fix instead.
 
 #### Release automation setup
 
@@ -207,7 +209,7 @@ The `release tags` ruleset lets only admins and the App create, move or delete `
 
 ### Deploying
 
-A stable release tag on `main` deploys, with Ansible, the commit's published image after CI passes. See [Building images](#building-images) for tags off `main`. Only the CD workflow deploys; to roll back, run it by hand with an older version (see [`ansible/README.md`](ansible/README.md)).
+A stable release tag deploys, with Ansible, the exact digest recorded by main's successful run (or the off-main tag's build run). The image reference includes both the version and `@sha256:...`; Compose cannot substitute a retagged image. To roll back, CD reads the digest recorded by the successful release run for that version. Rollback artifacts last 90 days; versions released before digest recording or older than that cannot be rolled back by digest. Only the CD workflow deploys (see [`ansible/README.md`](ansible/README.md)).
 
 ### Observability
 

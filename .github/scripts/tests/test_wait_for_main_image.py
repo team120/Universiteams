@@ -3,9 +3,9 @@
 Run with: python3 -m unittest discover -s .github/scripts/tests
 Stubs on PATH play the APIs. `gh` prints the next response of STUB_CI for a check-runs call and
 of STUB_PUBLISH for an actions/runs call, as the API's JSON, so the script's jq filters run; the
-string "fail" makes it fail. `docker` prints the next entry of STUB_IMAGE for an inspect of the
-sha tag ("missing" fails it), and STUB_INDEX for --raw. Each list is a JSON array whose last
-entry repeats. The tests give states as "<status> <conclusion>" or "none", or raw API responses.
+string "fail" makes it fail. `gh run download` writes STUB_ARTIFACT into the requested directory
+or exits when it is "missing". `docker` prints STUB_INDEX for --raw and would return the attacker's
+STUB_TAG_DIGEST for a tag lookup. Each list is a JSON array whose last entry repeats.
 """
 
 import json
@@ -20,8 +20,8 @@ SCRIPT = Path(__file__).resolve().parents[1] / "wait-for-main-image.sh"
 SHA = "0123456789abcdef0123456789abcdef01234567"
 IMAGE = "ghcr.io/team120/universiteams-api"
 DIGEST = "sha256:" + "a" * 64
+ATTACKER_DIGEST = "sha256:" + "b" * 64
 
-# Prints the next entry of the JSON array in env var $1, counting calls in $STUB_DIR/$1.
 NEXT = textwrap.dedent(
     """\
     next() {
@@ -39,6 +39,15 @@ STUB_GH = (
     + textwrap.dedent(
         """\
         echo "$*" >> "$STUB_DIR/gh_calls"
+        if [[ "$1" == run && "$2" == download ]]; then
+          dir=""
+          while (($#)); do
+            if [[ "$1" == -D ]]; then dir=$2; shift 2; else shift; fi
+          done
+          [[ "$STUB_ARTIFACT" == missing ]] && exit 1
+          printf '%s\\n' "$STUB_ARTIFACT" > "$dir/image-digest.json"
+          exit 0
+        fi
         state=""
         for arg in "$@"; do
           [[ "$arg" == */check-runs* ]] && state=$(next STUB_CI)
@@ -57,19 +66,22 @@ STUB_DOCKER = (
         """\
         echo "$*" >> "$STUB_DIR/docker_calls"
         if [[ " $* " == *" --raw "* ]]; then
-          printf '%s' "$STUB_INDEX"
+          value=$(next STUB_INDEX)
+          [[ "$value" == missing ]] && exit 1
+          printf '%s' "$value"
           exit 0
         fi
-        image=$(next STUB_IMAGE)
-        [[ "$image" == missing ]] && exit 1
-        echo "$image"
+        echo "$STUB_TAG_DIGEST"
         """
     )
 )
 
 
+def states(value):
+    return value.split(",") if isinstance(value, str) else value
+
+
 def check_runs(state):
-    """The check-runs API's answer for a `CI passed` state, or the state itself if it's raw."""
     if not isinstance(state, str) or state == "fail":
         return state
     if state == "none":
@@ -86,28 +98,30 @@ def check_runs(state):
 
 
 def workflow_runs(state):
-    """The actions/runs API's answer for a CD run state on main, or the state itself if it's raw."""
     if not isinstance(state, str) or state == "fail":
         return state
     if state == "none":
         return {"total_count": 0, "workflow_runs": []}
     status, conclusion = state.split(" ")
-    run = {
-        "path": ".github/workflows/cd.yml",
-        "created_at": "2026-12-13T20:00:00Z",
-        "status": status,
-        "conclusion": None if conclusion == "null" else conclusion,
+    return {
+        "total_count": 1,
+        "workflow_runs": [
+            {
+                "id": 101,
+                "path": ".github/workflows/cd.yml",
+                "event": "push",
+                "head_branch": "main",
+                "head_sha": SHA,
+                "created_at": "2026-12-13T20:00:00Z",
+                "status": status,
+                "conclusion": None if conclusion == "null" else conclusion,
+            }
+        ],
     }
-    return {"total_count": 1, "workflow_runs": [run]}
-
-
-def states(value):
-    return value.split(",") if isinstance(value, str) else value
 
 
 def index(platforms):
     manifests = [{"platform": {"os": p.split("/")[0], "architecture": p.split("/")[1]}} for p in platforms]
-    # BuildKit's attestation manifests come as unknown/unknown.
     manifests.append({"platform": {"os": "unknown", "architecture": "unknown"}})
     return json.dumps({"manifests": manifests})
 
@@ -125,11 +139,15 @@ class WaitForMainImageTest(unittest.TestCase):
         self,
         ci="completed success",
         publish="completed success",
-        image=DIGEST,
-        platforms=("linux/amd64", "linux/arm64"),
+        artifact=None,
+        indexes=None,
         timeout=60,
         no_run=60,
     ):
+        for path in Path(self.tmp.name).glob("*_calls"):
+            path.unlink()
+        for path in Path(self.tmp.name).glob("STUB_*"):
+            path.unlink()
         env = {
             "PATH": f"{self.tmp.name}:{os.environ['PATH']}",
             "GITHUB_REPOSITORY": "team120/Universiteams",
@@ -141,8 +159,9 @@ class WaitForMainImageTest(unittest.TestCase):
             "STUB_DIR": self.tmp.name,
             "STUB_CI": json.dumps([check_runs(s) for s in states(ci)]),
             "STUB_PUBLISH": json.dumps([workflow_runs(s) for s in states(publish)]),
-            "STUB_IMAGE": json.dumps(image.split(",")),
-            "STUB_INDEX": index(platforms),
+            "STUB_ARTIFACT": json.dumps({"sha": SHA, "digest": DIGEST}) if artifact is None else artifact,
+            "STUB_INDEX": json.dumps(indexes if indexes is not None else [index(("linux/amd64", "linux/arm64"))]),
+            "STUB_TAG_DIGEST": ATTACKER_DIGEST,
         }
         return subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True, text=True)
 
@@ -150,30 +169,27 @@ class WaitForMainImageTest(unittest.TestCase):
         path = Path(self.tmp.name) / f"{name}_calls"
         return path.read_text().splitlines() if path.exists() else []
 
-    def test_ready_prints_the_digest(self):
+    def test_promotes_digest_from_main_artifact_without_inspecting_sha_tag(self):
         result = self.run_script()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), f"digest={DIGEST}")
-        self.assertIn(f"{IMAGE}:sha-0123456", self.calls("docker")[0])
-        self.assertIn(f"{IMAGE}@{DIGEST}", self.calls("docker")[1])
+        self.assertTrue(any("run download 101" in call for call in self.calls("gh")))
+        self.assertTrue(all(":sha-" not in call for call in self.calls("docker")))
+        self.assertIn(f"--raw {IMAGE}@{DIGEST}", self.calls("docker")[0])
 
-    def test_waits_for_ci_and_the_image(self):
+    def test_waits_for_ci_and_the_recorded_digest(self):
         result = self.run_script(
             ci="none,queued null,in_progress null,completed success",
             publish="in_progress null,in_progress null,in_progress null,in_progress null,completed success",
-            image="missing,missing,"
-            + DIGEST,
+            indexes=["missing", index(("linux/amd64", "linux/arm64"))],
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), f"digest={DIGEST}")
-        # The image is only looked up once CI passed: on the 4th, 5th and 6th rounds.
-        self.assertEqual(len([c for c in self.calls("docker") if "--raw" not in c]), 3)
+        self.assertEqual(len(self.calls("docker")), 2)
 
     def test_failed_ci_stops_at_once(self):
         for conclusion in ("failure", "cancelled", "timed_out", "skipped"):
             with self.subTest(conclusion=conclusion):
-                for f in Path(self.tmp.name).glob("STUB_*"):
-                    f.unlink()
                 result = self.run_script(ci=f"in_progress null,completed {conclusion}", timeout=3600)
                 self.assertEqual(result.returncode, 1)
                 self.assertIn(f"CI passed ended {conclusion}", result.stderr)
@@ -186,22 +202,22 @@ class WaitForMainImageTest(unittest.TestCase):
         self.assertIn("ended failure", result.stderr)
         self.assertEqual(result.stdout, "")
 
-    def test_gives_up_after_the_timeout_and_says_what_is_missing(self):
-        result = self.run_script(ci="in_progress null", publish="in_progress null", image="missing", timeout=0)
+    def test_timeout_says_it_is_waiting_for_main_recorded_digest(self):
+        result = self.run_script(ci="in_progress null", publish="in_progress null", timeout=0)
         self.assertEqual(result.returncode, 1)
         self.assertIn("Gave up after 0s", result.stderr)
         self.assertIn("CI passed (in_progress null)", result.stderr)
-        self.assertIn(f"{IMAGE}:sha-0123456", result.stderr)
+        self.assertIn("main's CD run: in_progress null 101", result.stderr)
         self.assertEqual(result.stdout, "")
 
-    def test_gives_up_on_a_missing_image_after_ci_passed(self):
-        result = self.run_script(publish="completed success", image="missing", timeout=0)
+    def test_missing_recorded_image_keeps_waiting_until_timeout(self):
+        result = self.run_script(indexes=["missing"], timeout=0)
         self.assertEqual(result.returncode, 1)
-        self.assertNotIn("CI passed (", result.stderr)
-        self.assertIn(f"{IMAGE}:sha-0123456 (main's CD run: completed success)", result.stderr)
+        self.assertIn("Gave up after 0s", result.stderr)
+        self.assertIn(f"{IMAGE}'s recorded digest (main's CD run: completed success 101)", result.stderr)
 
     def test_unreadable_api_keeps_waiting(self):
-        result = self.run_script(ci="fail,completed success", publish="fail")
+        result = self.run_script(ci="fail,completed success", publish="fail,completed success")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), f"digest={DIGEST}")
 
@@ -209,15 +225,14 @@ class WaitForMainImageTest(unittest.TestCase):
         def run(app, started, status, conclusion):
             return {"app": {"slug": app}, "started_at": started, "status": status, "conclusion": conclusion}
 
-        # Another app's success doesn't count, and a re-run that passed outranks an older failure.
-        failed_then_passed = {
+        passed_after_failure = {
             "check_runs": [
                 run("github-actions", "2026-12-13T21:00:00Z", "completed", "success"),
                 run("github-actions", "2026-12-13T20:00:00Z", "completed", "failure"),
                 run("other-ci", "2026-12-13T22:00:00Z", "completed", "failure"),
             ]
         }
-        self.assertEqual(self.run_script(ci=[failed_then_passed]).returncode, 0)
+        self.assertEqual(self.run_script(ci=[passed_after_failure]).returncode, 0)
 
         only_other_app = {"check_runs": [run("other-ci", "2026-12-13T22:00:00Z", "completed", "success")]}
         result = self.run_script(ci=[only_other_app], timeout=0)
@@ -234,40 +249,62 @@ class WaitForMainImageTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("CI passed ended failure", result.stderr)
 
-    def test_publish_reads_only_cd_runs(self):
-        def run(path, created, conclusion):
-            return {"path": path, "created_at": created, "status": "completed", "conclusion": conclusion}
-
-        # CI's failed run on the same commit isn't CD's, and CD's newer re-run wins.
-        runs = {
-            "workflow_runs": [
-                run(".github/workflows/ci.yml", "2026-12-13T22:00:00Z", "failure"),
-                run(".github/workflows/cd.yml", "2026-12-13T20:00:00Z", "failure"),
-                run(".github/workflows/cd.yml", "2026-12-13T21:00:00Z", "success"),
-            ]
+    def test_ignores_dispatch_branch_and_other_workflow_runs(self):
+        valid_shape = {
+            "path": ".github/workflows/cd.yml",
+            "event": "push",
+            "head_branch": "main",
+            "head_sha": SHA,
+            "created_at": "2026-12-13T20:00:00Z",
+            "status": "completed",
+            "conclusion": "success",
         }
-        self.assertEqual(self.run_script(publish=[runs]).returncode, 0)
-
-        only_ci = {"workflow_runs": [run(".github/workflows/ci.yml", "2026-12-13T22:00:00Z", "failure")]}
-        result = self.run_script(publish=[only_ci], image="missing", timeout=0)
-        self.assertIn("main's CD run: none", result.stderr)
-
-    def test_no_cd_run_on_main_fails_with_what_to_do(self):
-        result = self.run_script(publish="none", image="missing", no_run=0, timeout=3600)
+        invalid_runs = []
+        for key, value in (
+            ("event", "workflow_dispatch"),
+            ("head_branch", "feature"),
+            ("path", ".github/workflows/other.yml"),
+        ):
+            run = {**valid_shape, key: value, "id": len(invalid_runs) + 10}
+            invalid_runs.append(run)
+        result = self.run_script(publish=[{"workflow_runs": invalid_runs}], no_run=0)
         self.assertEqual(result.returncode, 1)
-        self.assertIn("main has no CD run for it", result.stderr)
-        self.assertIn("Run Universiteams CD by hand on a branch at that commit", result.stderr)
+        self.assertIn("main had no CD run for that commit", result.stderr)
+        self.assertEqual(self.calls("docker"), [])
 
-    def test_an_image_without_a_cd_run_on_main_is_promoted(self):
-        # As after a hand-run CD on a branch at the commit.
+    def test_no_main_run_never_promotes_even_if_an_image_exists(self):
         result = self.run_script(publish="none", no_run=0)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.strip(), f"digest={DIGEST}")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("main had no CD run for that commit", result.stderr)
+        self.assertIn("Tag the newest commit of that push instead", result.stderr)
+        self.assertEqual(self.calls("docker"), [])
+
+    def test_artifact_sha_mismatch_fails(self):
+        artifact = json.dumps({"sha": "f" * 40, "digest": DIGEST})
+        result = self.run_script(artifact=artifact)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("not the requested commit", result.stderr)
+        self.assertEqual(self.calls("docker"), [])
+
+    def test_malformed_artifact_digest_fails(self):
+        artifact = json.dumps({"sha": SHA, "digest": "sha256:bad"})
+        result = self.run_script(artifact=artifact)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("recorded an invalid image digest", result.stderr)
+        self.assertEqual(self.calls("docker"), [])
+
+    def test_missing_artifact_fails_with_rerun_guidance(self):
+        result = self.run_script(artifact="missing")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("no image-digest artifact", result.stderr)
+        self.assertIn("GitHub allows re-runs within 30 days", result.stderr)
+        self.assertIn("otherwise release a newer commit", result.stderr)
+        self.assertEqual(self.calls("docker"), [])
 
     def test_missing_platform_fails(self):
         for platforms in (("linux/amd64",), ("linux/arm64",)):
             with self.subTest(platforms=platforms):
-                result = self.run_script(platforms=platforms)
+                result = self.run_script(indexes=[index(platforms)])
                 self.assertEqual(result.returncode, 1)
                 self.assertIn("has no linux/", result.stderr)
                 self.assertEqual(result.stdout, "")

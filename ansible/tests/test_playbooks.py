@@ -5,12 +5,16 @@ when someone runs that playbook by hand. Run with `make ansible-check`: PyYAML c
 with ansible/.venv.
 """
 
+import os
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
 import yaml
 
 ANSIBLE = Path(__file__).resolve().parent.parent
+REPO = ANSIBLE.parent
 BACKUP_TEMPLATES = {path.name for path in (ANSIBLE / "templates").glob("universiteams-backup*.j2")}
 
 
@@ -74,6 +78,111 @@ class BackupTest(unittest.TestCase):
         for playbook in sorted(others):
             with self.subTest(playbook):
                 self.assertEqual(set(), BACKUP_TEMPLATES & installed_templates(playbook).keys())
+
+
+class DigestDeployTest(unittest.TestCase):
+    def test_deploy_requires_and_writes_the_recorded_digest(self):
+        playbook = yaml.safe_load((ANSIBLE / "deploy.yml").read_text())[0]
+        digest_assertions = [
+            task["ansible.builtin.assert"]
+            for task in playbook["tasks"]
+            if task.get("name") == "Require an image digest to deploy"
+        ]
+        self.assertEqual(len(digest_assertions), 1)
+        assertion = digest_assertions[0]["that"]
+        assertion_text = " ".join(assertion) if isinstance(assertion, list) else assertion
+        self.assertIn("api_digest", assertion_text)
+        self.assertIn("^sha256:[0-9a-f]{64}$", assertion_text)
+
+        env_writes = [
+            task["ansible.builtin.copy"]["content"]
+            for task in playbook["tasks"]
+            if task.get("name") == "Set the image tag, digest and data directory"
+        ]
+        self.assertEqual(len(env_writes), 1)
+        self.assertIn("API_DIGEST={{ api_digest }}", env_writes[0])
+
+    def test_compose_and_cd_deploy_use_the_digest(self):
+        compose = (REPO / "docker-compose.prod.yml").read_text()
+        self.assertIn("${API_DIGEST", compose)
+        self.assertIn("API_TAG:-latest", compose)
+
+        workflow = yaml.safe_load((REPO / ".github/workflows/cd.yml").read_text())
+        deploy_steps = workflow["jobs"]["deploy"]["steps"]
+        deploy = next(step for step in deploy_steps if step.get("name") == "Deploy")
+        self.assertIn('-e api_digest="$DIGEST"', deploy["run"])
+
+    def test_choose_version_emits_plain_digest_for_rollback_and_promote(self):
+        workflow = yaml.safe_load((REPO / ".github/workflows/cd.yml").read_text())
+        deploy_steps = workflow["jobs"]["deploy"]["steps"]
+        choose_version = next(step for step in deploy_steps if step.get("name") == "Choose the version")
+        expected_digest = f"sha256:{'a' * 64}"
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            release_script = root / ".github/scripts/release-digest.sh"
+            release_script.parent.mkdir(parents=True)
+            release_script.write_text(f"printf '%s\\n' 'digest={expected_digest}'\n")
+
+            for values, expected in (
+                (
+                    {
+                        "REQUESTED": "1.2.3",
+                        "GITHUB_REF_NAME": "v1.2.4",
+                        "MODE": "rollback",
+                        "PROMOTE_DIGEST": "",
+                    },
+                    ["version=1.2.3", f"digest={expected_digest}", "allow_downgrade=true"],
+                ),
+                (
+                    {
+                        "REQUESTED": "",
+                        "GITHUB_REF_NAME": "v1.2.3",
+                        "MODE": "promote",
+                        "PROMOTE_DIGEST": expected_digest,
+                    },
+                    ["version=1.2.3", f"digest={expected_digest}", "allow_downgrade=false"],
+                ),
+            ):
+                with self.subTest(mode=values["MODE"]):
+                    output = root / "output"
+                    environment = os.environ.copy()
+                    environment.update(
+                        values,
+                        BUILD_DIGEST="",
+                        GITHUB_OUTPUT=str(output),
+                    )
+                    result = subprocess.run(
+                        ["bash", "-c", choose_version["run"]],
+                        cwd=root,
+                        env=environment,
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
+                    self.assertEqual(output.read_text().splitlines(), expected)
+                    output.unlink()
+
+            environment = os.environ.copy()
+            environment.update(
+                REQUESTED="",
+                GITHUB_REF_NAME="v1.2.3",
+                MODE="promote",
+                PROMOTE_DIGEST="not-a-digest",
+                BUILD_DIGEST="",
+                GITHUB_OUTPUT=str(root / "invalid-output"),
+            )
+            result = subprocess.run(
+                ["bash", "-c", choose_version["run"]],
+                cwd=root,
+                env=environment,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("No valid image digest", result.stdout)
 
 
 if __name__ == "__main__":

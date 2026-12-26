@@ -50,6 +50,12 @@
         fail_msg: "Pass a released version without the v, such as -e api_tag=1.9.0."
         quiet: true
 
+    - name: Require an image digest to deploy
+      ansible.builtin.assert:
+        that: api_digest | default('') | string is match('^sha256:[0-9a-f]{64}$')
+        fail_msg: "Pass the recorded image digest, such as -e api_digest=sha256:<64 lowercase hex characters>."
+        quiet: true
+
     - name: Find the environment files on the controller
       ansible.builtin.stat:
         path: "{{ repo_dir }}/{{ item }}"
@@ -154,12 +160,13 @@
         - alloy.env
       no_log: true
 
-    # Compose reads this .env for the ${API_TAG} and ${DATA_DIR} in the compose file.
-    - name: Set the image tag and the data directory
+    # Compose reads this .env for the API image and ${DATA_DIR} in the compose file.
+    - name: Set the image tag, digest and data directory
       ansible.builtin.copy:
         dest: "{{ deploy_dir }}/.env"
         content: |
           API_TAG={{ api_tag }}
+          API_DIGEST={{ api_digest }}
           DATA_DIR={{ data_dir }}
         mode: "0644"
 
@@ -193,9 +200,8 @@
             state: "{{ 'restarted' if backup_units is changed else 'started' }}"
             daemon_reload: "{{ backup_units is changed }}"
 
-    # pull: missing pulls the new app tag from GHCR and the other images only the first
-    # time, which keeps Docker Hub's anonymous pulls rare. Containers whose
-    # configuration didn't change keep running.
+    # pull: missing fetches the app's exact digest if it isn't local; a retagged local image
+    # can't satisfy it. The other images are pulled only the first time.
     - name: Start the stack
       community.docker.docker_compose_v2:
         project_src: "{{ deploy_dir }}"
@@ -211,13 +217,13 @@
         wait_timeout: 300
       register: compose
 
-    - name: Require every service to be running, with the API at this version
+    - name: Require every service to be running, with the API at this digest
       ansible.builtin.assert:
         that:
           - running_services == expected_services
-          - app_images == [app_image ~ ':' ~ api_tag]
+          - app_images == [app_image ~ ':' ~ api_tag ~ '@' ~ api_digest]
         fail_msg: >-
-          Expected {{ expected_services | join(', ') }} running with {{ app_image }}:{{ api_tag }},
+          Expected {{ expected_services | join(', ') }} running with {{ app_image }}:{{ api_tag }}@{{ api_digest }},
           got: {{ running_services | join(', ') or 'none' }}, API image {{ app_images | join(', ') or 'none' }}.
         quiet: true
       vars:
