@@ -7,7 +7,6 @@ import {
   IsString,
   IsEnum,
   IsDateString,
-  ArrayNotEmpty,
   ArrayMaxSize,
   MaxLength,
 } from 'class-validator';
@@ -44,12 +43,10 @@ export class ProjectCreateDto {
   @MaxLength(2048)
   web?: string;
   @IsArray()
-  @ArrayNotEmpty()
   @IsNumber({}, { each: true })
   @ExposeType(Number)
   interestsIds: number[];
   @IsArray()
-  @ArrayNotEmpty()
   @IsNumber({}, { each: true })
   @ExposeType(Number)
   researchDepartmentsIds: number[];

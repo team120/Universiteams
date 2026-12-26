@@ -25,7 +25,7 @@ describe('Project creation (e2e)', () => {
     researchDepartmentsIds: [1],
   });
 
-  const removeProjectByName = async (name: string) => {
+  const removeProjectByName = async (name: string, interestName?: string) => {
     const [project] = await conn.query(
       'SELECT id FROM project WHERE name = $1',
       [name],
@@ -42,6 +42,9 @@ describe('Project creation (e2e)', () => {
         project.id,
       ]);
       await conn.query('DELETE FROM project WHERE id = $1', [project.id]);
+    }
+    if (interestName) {
+      await conn.query('DELETE FROM interest WHERE name = $1', [interestName]);
     }
   };
 
@@ -74,17 +77,89 @@ describe('Project creation (e2e)', () => {
 
   describe('when the name is free', () => {
     it('should create the project', async () => {
-      const name = 'Proyecto con un nombre nuevo';
-      const res = await request(app.getHttpServer())
-        .post('/projects')
-        .set('Cookie', accessTokenCookie)
-        .send(newProject(name));
+      const name = `Proyecto con un nombre nuevo ${Date.now()}`;
+      try {
+        const res = await request(app.getHttpServer())
+          .post('/projects')
+          .set('Cookie', accessTokenCookie)
+          .send(newProject(name));
 
-      expect(res.status).toBe(201);
-      const created = await conn
-        .getRepository(Project)
-        .findOne({ where: { name } });
-      expect(created).not.toBeNull();
+        expect(res.status).toBe(201);
+        const created = await conn
+          .getRepository(Project)
+          .findOne({ where: { name } });
+        expect(created).not.toBeNull();
+      } finally {
+        await removeProjectByName(name);
+      }
+    });
+  });
+
+  describe('when the project creates its interest', () => {
+    it('should create the project and link the new interest', async () => {
+      const name = 'Proyecto con interés creado';
+      const interestName = `Interés de proyecto ${Date.now()}`;
+      try {
+        const res = await request(app.getHttpServer())
+          .post('/projects')
+          .set('Cookie', accessTokenCookie)
+          .send({
+            ...newProject(name),
+            interestsIds: [],
+            interestsToCreate: [interestName],
+          });
+
+        expect(res.status).toBe(201);
+        const created = await conn.getRepository(Project).findOne({
+          where: { name },
+          relations: { interests: true },
+        });
+        expect(created?.interests.map((interest) => interest.name)).toContain(
+          interestName,
+        );
+      } finally {
+        await removeProjectByName(name, interestName);
+      }
+    });
+  });
+
+  describe('when the project has no research departments', () => {
+    it('should create the project without department links', async () => {
+      const name = 'Proyecto sin departamentos';
+      try {
+        const res = await request(app.getHttpServer())
+          .post('/projects')
+          .set('Cookie', accessTokenCookie)
+          .send({ ...newProject(name), researchDepartmentsIds: [] });
+
+        expect(res.status).toBe(201);
+        const created = await conn.getRepository(Project).findOne({
+          where: { name },
+          relations: { researchDepartments: true },
+        });
+        expect(created?.researchDepartments).toHaveLength(0);
+      } finally {
+        await removeProjectByName(name);
+      }
+    });
+  });
+
+  describe('when no interest is provided or created', () => {
+    it('should return BadRequest with the required interest message', async () => {
+      const name = 'Proyecto sin intereses';
+      try {
+        const res = await request(app.getHttpServer())
+          .post('/projects')
+          .set('Cookie', accessTokenCookie)
+          .send({ ...newProject(name), interestsIds: [] });
+
+        expect(res.status).toBe(400);
+        expect(res.body.message).toBe(
+          'Al menos un interés es requerido para crear un proyecto',
+        );
+      } finally {
+        await removeProjectByName(name);
+      }
     });
   });
 
