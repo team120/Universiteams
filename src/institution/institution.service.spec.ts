@@ -3,6 +3,7 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { PinoLogger } from 'nestjs-pino';
 import { DbException } from '../utils/exceptions/exceptions';
 import { SerializationModule } from '../utils/serialization/serialization.module';
+import { InstitutionCreateDto } from './dtos/institution.create.dto';
 import { Institution } from './institution.entity';
 import { InstitutionService } from './institution.service';
 
@@ -10,6 +11,8 @@ describe('InstitutionService', () => {
   let service: InstitutionService;
   const institutionRepositoryMock = {
     find: jest.fn(),
+    findOne: jest.fn(),
+    save: jest.fn(),
   };
 
   beforeEach(async () => {
@@ -33,6 +36,8 @@ describe('InstitutionService', () => {
 
   afterEach(() => {
     institutionRepositoryMock.find.mockReset();
+    institutionRepositoryMock.findOne.mockReset();
+    institutionRepositoryMock.save.mockReset();
   });
 
   it('should be defined', () => {
@@ -59,6 +64,29 @@ describe('InstitutionService', () => {
         });
         expect(institutionRepositoryMock.find).toHaveBeenCalledTimes(1);
         expect.assertions(3);
+      });
+    });
+  });
+
+  describe('create method', () => {
+    it('should save only the explicit create DTO fields', async () => {
+      const createDto = {
+        name: 'New institution',
+        abbreviation: 'NI',
+        id: 1,
+        facilities: [{ id: 1, name: 'Injected facility' }],
+      } as unknown as InstitutionCreateDto;
+      institutionRepositoryMock.findOne.mockResolvedValue(null);
+      institutionRepositoryMock.save.mockImplementation(
+        (institution: Partial<Institution>) => Promise.resolve(institution),
+      );
+
+      await service.create(createDto);
+
+      expect(institutionRepositoryMock.save).toHaveBeenCalledWith({
+        name: 'New institution',
+        abbreviation: 'NI',
+        web: undefined,
       });
     });
   });

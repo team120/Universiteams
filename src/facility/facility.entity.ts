@@ -29,7 +29,7 @@ export class Facility {
 
   @ManyToOne(() => Institution, (institution) => institution.facilities, {
     nullable: false,
-    cascade: ['insert', 'update'],
+    cascade: ['insert'],
     onUpdate: 'CASCADE',
   })
   institution: Institution;

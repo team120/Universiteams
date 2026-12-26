@@ -8,6 +8,8 @@ import {
   IsEnum,
   IsDateString,
   ArrayNotEmpty,
+  ArrayMaxSize,
+  MaxLength,
 } from 'class-validator';
 import { ExposeType } from '../../utils/decorators/expose-type.decorator';
 import { ProjectLanguage, ProjectType } from '../project.entity';
@@ -16,9 +18,12 @@ import { ProjectLanguage, ProjectType } from '../project.entity';
 export class ProjectCreateDto {
   @Expose()
   @IsNotEmpty()
+  @IsString()
+  @MaxLength(200)
   name: string;
   @Expose()
   @IsNotEmpty()
+  @IsEnum(ProjectType)
   type: ProjectType;
   @Expose()
   @IsEnum(ProjectLanguage)
@@ -26,6 +31,8 @@ export class ProjectCreateDto {
   language: ProjectLanguage;
   @Expose()
   @IsOptional()
+  @IsString()
+  @MaxLength(10000)
   description?: string;
   @Expose()
   @IsOptional()
@@ -33,6 +40,8 @@ export class ProjectCreateDto {
   endDate?: string;
   @Expose()
   @IsOptional()
+  @IsString()
+  @MaxLength(2048)
   web?: string;
   @IsArray()
   @ArrayNotEmpty()
@@ -45,7 +54,10 @@ export class ProjectCreateDto {
   @ExposeType(Number)
   researchDepartmentsIds: number[];
   @IsArray()
+  @ArrayMaxSize(10)
   @IsString({ each: true })
+  @IsNotEmpty({ each: true })
+  @MaxLength(100, { each: true })
   @IsOptional()
   @Expose()
   interestsToCreate?: string[];

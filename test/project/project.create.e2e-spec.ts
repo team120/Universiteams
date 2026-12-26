@@ -25,6 +25,26 @@ describe('Project creation (e2e)', () => {
     researchDepartmentsIds: [1],
   });
 
+  const removeProjectByName = async (name: string) => {
+    const [project] = await conn.query(
+      'SELECT id FROM project WHERE name = $1',
+      [name],
+    );
+    if (project?.id !== undefined) {
+      await conn.query('DELETE FROM project_interest WHERE "projectId" = $1', [
+        project.id,
+      ]);
+      await conn.query(
+        'DELETE FROM project_research_department WHERE "projectId" = $1',
+        [project.id],
+      );
+      await conn.query('DELETE FROM enrollment WHERE "projectId" = $1', [
+        project.id,
+      ]);
+      await conn.query('DELETE FROM project WHERE id = $1', [project.id]);
+    }
+  };
+
   beforeAll(async () => {
     const testingAppCreationResult = await createProjectTestingApp();
     app = testingAppCreationResult.app;
@@ -65,6 +85,44 @@ describe('Project creation (e2e)', () => {
         .getRepository(Project)
         .findOne({ where: { name } });
       expect(created).not.toBeNull();
+    });
+  });
+
+  describe('when the project language is unsupported', () => {
+    it('should reject the project without creating a row', async () => {
+      const name = 'Proyecto con idioma inválido';
+      try {
+        const res = await request(app.getHttpServer())
+          .post('/projects')
+          .set('Cookie', accessTokenCookie)
+          .send({ ...newProject(name), language: 'klingon' });
+
+        expect(res.status).toBe(400);
+        expect(
+          await conn.getRepository(Project).findOne({ where: { name } }),
+        ).toBeNull();
+      } finally {
+        await removeProjectByName(name);
+      }
+    });
+  });
+
+  describe('when the project type is unsupported', () => {
+    it('should reject the project', async () => {
+      const name = 'Proyecto con tipo inválido';
+      try {
+        const res = await request(app.getHttpServer())
+          .post('/projects')
+          .set('Cookie', accessTokenCookie)
+          .send({ ...newProject(name), type: 'bogus' });
+
+        expect(res.status).toBe(400);
+        expect(
+          await conn.getRepository(Project).findOne({ where: { name } }),
+        ).toBeNull();
+      } finally {
+        await removeProjectByName(name);
+      }
     });
   });
 

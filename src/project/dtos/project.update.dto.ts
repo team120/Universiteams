@@ -5,6 +5,10 @@ import {
   IsNumber,
   IsString,
   IsDateString,
+  IsEnum,
+  IsNotEmpty,
+  MaxLength,
+  ArrayMaxSize,
 } from 'class-validator';
 import { ExposeType } from '../../utils/decorators/expose-type.decorator';
 import { ProjectType } from '../project.entity';
@@ -13,12 +17,17 @@ import { ProjectType } from '../project.entity';
 export class ProjectUpdateDto {
   @Expose()
   @IsOptional()
+  @IsString()
+  @MaxLength(200)
   name?: string;
   @Expose()
   @IsOptional()
+  @IsEnum(ProjectType)
   type?: ProjectType;
   @Expose()
   @IsOptional()
+  @IsString()
+  @MaxLength(10000)
   description?: string;
   @Expose()
   @IsOptional()
@@ -26,6 +35,8 @@ export class ProjectUpdateDto {
   endDate?: string;
   @Expose()
   @IsOptional()
+  @IsString()
+  @MaxLength(2048)
   web?: string;
   @IsArray()
   @IsOptional()
@@ -38,7 +49,10 @@ export class ProjectUpdateDto {
   @ExposeType(Number)
   researchDepartmentsIds?: number[];
   @IsArray()
+  @ArrayMaxSize(10)
   @IsString({ each: true })
+  @IsNotEmpty({ each: true })
+  @MaxLength(100, { each: true })
   @IsOptional()
   @Expose()
   interestsToCreate?: string[];

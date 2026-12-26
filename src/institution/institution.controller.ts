@@ -34,7 +34,7 @@ export class InstitutionController {
   @UseGuards(...IsAdminGuard)
   @ApiCookieAuth()
   @Post()
-  async create(@Body() institution: InstitutionCreateDto) {
+  async create(@Body(AppValidationPipe) institution: InstitutionCreateDto) {
     return this.institutionService.create(institution);
   }
   @UseGuards(...IsAdminGuard)
@@ -48,7 +48,7 @@ export class InstitutionController {
   @Put(':id')
   async update(
     @Param('id', ParseIntPipe) id: number,
-    @Body() institution: InstitutionUpdateDto,
+    @Body(AppValidationPipe) institution: InstitutionUpdateDto,
   ) {
     return this.institutionService.update(id, institution);
   }

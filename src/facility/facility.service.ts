@@ -73,7 +73,12 @@ export class FacilityService {
       select: ['id'],
     });
     if (!institution) throw new NotFound('Instución no encontrada');
-    const facility = this.entityMapper.mapValue(Facility, createDto);
+    const facility = {
+      name: createDto.name,
+      abbreviation: createDto.abbreviation,
+      web: createDto.web,
+      institution: { id: institution.id },
+    };
     const existingFacility = await this.facilityRepository.findOne({
       where: { name: facility.name },
     });
@@ -82,7 +87,7 @@ export class FacilityService {
     }
 
     const createdFacility = await this.facilityRepository
-      .save({ institution: { id: institution.id }, ...facility })
+      .save(facility)
       .catch((err: Error) => {
         throw new DbException(err.message, err.stack);
       });
@@ -120,7 +125,12 @@ export class FacilityService {
     if (existingFacility) {
       throw new BadRequest('Ya existe una facilidad con ese nombre');
     }
-    await this.facilityRepository.update(facilityId, facilityDto);
+    const partial: Partial<Facility> = {};
+    if (facilityDto.name !== undefined) partial.name = facilityDto.name;
+    if (facilityDto.abbreviation !== undefined)
+      partial.abbreviation = facilityDto.abbreviation;
+    if (facilityDto.web !== undefined) partial.web = facilityDto.web;
+    await this.facilityRepository.update(facilityId, partial);
     this.logger.debug(`Facility #${facility.id} successfully updated`);
   }
 }

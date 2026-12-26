@@ -4,7 +4,11 @@ import { PinoLogger } from 'nestjs-pino';
 @Injectable()
 export class AppValidationPipe extends ValidationPipe {
   constructor(private readonly logger: PinoLogger) {
-    super({ transform: true });
+    super({
+      transform: true,
+      whitelist: true,
+      forbidNonWhitelisted: true,
+    });
     this.logger.setContext(AppValidationPipe.name);
   }
 

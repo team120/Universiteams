@@ -49,7 +49,7 @@ export class Enrollment {
   adminMessage: string;
   @ManyToOne(() => User, (user) => user.enrollments, {
     nullable: false,
-    cascade: ['insert', 'update'],
+    cascade: ['insert'],
     onUpdate: 'CASCADE',
   })
   user: User;
@@ -61,7 +61,7 @@ export class Enrollment {
   sender?: User;
   @ManyToOne(() => Project, (project) => project.enrollments, {
     nullable: false,
-    cascade: ['insert', 'update'],
+    cascade: ['insert'],
     onUpdate: 'CASCADE',
   })
   project: Project;

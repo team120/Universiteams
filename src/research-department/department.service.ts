@@ -80,10 +80,12 @@ export class ResearchDepartmentService {
     });
     if (!facility) throw new NotFound('Regional no encontrada');
 
-    const researchDepartment = this.entityMapper.mapValue(
-      ResearchDepartment,
-      createDto,
-    );
+    const researchDepartment = {
+      name: createDto.name,
+      abbreviation: createDto.abbreviation,
+      web: createDto.web,
+      facility: { id: facility.id },
+    };
     const existingDepartment = await this.departmentRepository.findOne({
       where: { name: researchDepartment.name },
     });
@@ -92,7 +94,7 @@ export class ResearchDepartmentService {
     }
 
     const createdDepartment = await this.departmentRepository
-      .save({ facility: { id: facility.id }, ...researchDepartment })
+      .save(researchDepartment)
       .catch((err: Error) => {
         throw new DbException(err.message, err.stack);
       });
@@ -140,7 +142,12 @@ export class ResearchDepartmentService {
     if (existingDepartment) {
       throw new BadRequest('Ya existe un departamento con ese nombre');
     }
-    await this.departmentRepository.update(departmentId, departmentDto);
+    const partial: Partial<ResearchDepartment> = {};
+    if (departmentDto.name !== undefined) partial.name = departmentDto.name;
+    if (departmentDto.abbreviation !== undefined)
+      partial.abbreviation = departmentDto.abbreviation;
+    if (departmentDto.web !== undefined) partial.web = departmentDto.web;
+    await this.departmentRepository.update(departmentId, partial);
     this.logger.debug(
       `Research Department #${researchDepartment.id} successfully updated`,
     );
