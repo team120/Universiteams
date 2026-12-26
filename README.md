@@ -9,18 +9,18 @@ It mainly consists of a web application, the main page will contain all the proj
 
 ## Enrollment
 
-A user joins a project in one of two ways. Both end with an accepted enrollment, which makes the user a project member.
+A user joins a project when a request is approved or an invitation is accepted. Either makes the user's enrollment accepted and the user a project member.
 
 - **Request:** the user asks to join (`POST /projects/:id/enroll-request`), and a project admin or leader approves or rejects it (`PUT /projects/:id/enroll-requests/:userId/approve|reject`).
-- **Invitation:** a project admin or leader invites the user (`POST /projects/:id/invitations/:userId`), and can edit or cancel the invitation (`PUT` and `DELETE` on the same route). Admins and leaders list the project's pending and declined invitations with `GET /projects/:id/invitations`. The invited user accepts or declines it (`PUT /projects/:id/invitation/accept|decline`) and gets an email when invited.
+- **Invitation:** a project admin or leader invites the user (`POST /projects/:id/invitations/:userId`), and can edit or cancel the invitation (`PUT` and `DELETE` on the same route). Admins and leaders list the project's pending and declined invitations with `GET /projects/:id/invitations`. The invited user accepts or declines it (`PUT /projects/:id/invitation/accept|decline`). The API tries to queue an email when it creates the invitation.
 
-Only admins and leaders whose enrollment is accepted can manage requests and invitations. A logged-in user without the role a project action needs (managing requests, invitations and members, or updating or deleting the project) gets `403` (`Acceso denegado`); a request without a valid session gets `401` (`No autorizado`). Every route, with its body and responses, is in Swagger at http://api.localhost/docs.
+Only admins and leaders whose enrollment is accepted can manage requests and invitations. These project actions (managing requests, invitations and members, or updating or deleting the project) require a valid session and a verified email; otherwise they return `401` (`No autorizado`). A verified user who lacks the required project role gets `403` (`Acceso denegado`). See the routes in Swagger at http://api.localhost/docs.
 
 ## Posts
 
-Members (users with an accepted enrollment, any role) post plain-text updates in their project with `POST /projects/:id/posts` (`body`: 1 to 5,000 characters after trimming, line breaks kept). Anyone, logged in or not, lists them newest first with `GET /projects/:id/posts` (`offset`, and `limit` from 1 to 50, 10 by default), which returns `{ posts, postCount }`. Each post carries its author and the author's current `projectRole` (`null` once they're no longer a member); a soft-deleted user's posts stay, with their name. The author deletes their own post, and the project's leader and admins delete any, with `DELETE /projects/:id/posts/:postId`; anyone else logged in gets `403`. A soft-deleted project keeps its posts, but its post routes answer `404` like the project itself.
+Creating or deleting posts and comments requires a valid session and a verified email. Members (users with an accepted enrollment, any role) post plain-text updates in their project with `POST /projects/:id/posts` (`body`: 1 to 5,000 characters after trimming, line breaks kept). Anyone, logged in or not, lists them newest first with `GET /projects/:id/posts` (`offset`, and `limit` from 1 to 50, 10 by default), which returns `{ posts, postCount }`. Each post carries its author and the author's current `projectRole` (`null` once they're no longer a member); a soft-deleted user's posts stay, with their name. The author deletes their own post, and the project's current leader and admins delete any, with `DELETE /projects/:id/posts/:postId`; other verified users get `403`. A soft-deleted project keeps its posts, but its post routes answer `404` like the project itself.
 
-Members comment on a post with `POST /projects/:id/posts/:postId/comments` (`body`: 1 to 2,000 characters after trimming, line breaks kept). Anyone lists all of a post's comments, oldest first and without pagination, with `GET /projects/:id/posts/:postId/comments`, which returns `{ comments }`; each post in the list carries its `commentCount`. The author deletes their own comment, and the project's leader and admins delete any, with `DELETE /projects/:id/posts/:postId/comments/:commentId`; anyone else logged in gets `403`. Deleting a post deletes its comments. A post that doesn't exist or belongs to another project answers `404` (`Publicación no encontrada`), and so does a comment on another post (`Comentario no encontrado`).
+Members comment on a post with `POST /projects/:id/posts/:postId/comments` (`body`: 1 to 2,000 characters after trimming, line breaks kept). Anyone lists all of a post's comments, oldest first and without pagination, with `GET /projects/:id/posts/:postId/comments`, which returns `{ comments }`. Each post in the post list carries its `commentCount`. The author deletes their own comment, and the project's current leader and admins delete any, with `DELETE /projects/:id/posts/:postId/comments/:commentId`; other verified users get `403`. Deleting a post deletes its comments. A post that doesn't exist or belongs to another project answers `404` (`Publicación no encontrada`), and so does a comment on another post (`Comentario no encontrado`).
 
 ## Prerequisites
 
@@ -56,11 +56,11 @@ $ cp docker.dev.env.example docker.dev.env
 
 After pulling, check `docker.dev.env.example` for new variables and copy them into your `docker.dev.env`. The API exits at startup, naming every required variable that is missing or empty, so a stale file fails fast instead of crashing later.
 
-Placeholder values are enough to run the app locally; sending emails (verification, password reset) needs a real `SENDINBLUE_API_KEY`.
+Placeholder values are enough to run the app locally; sending emails needs a real `SENDINBLUE_API_KEY` and an `EMAIL_USER` verified as a sender in Brevo.
 
 Alternatively, `./create-env-file.sh ENV=dev KEY=VALUE ...` generates the file from arguments (see the script for the full list). Pass `SUPER_ADMIN_EMAIL` and `SUPER_ADMIN_PASSWORD` too: the script has no defaults for them, and the API refuses to start without them. Arguments end up in your shell history, so prefer copying the example for real secrets.
 
-The login cookies follow `SAME_SITE_POLICY` (`strict`, `lax` or `none`) and `SECURE_COOKIE` (`true` or `false`); the API refuses to start on any other value. In dev the frontend proxies the API through its own server (`http://localhost:3000/api`, active when `BACKEND_PROXY_TARGET` is set in the frontend's `.env.local`, see the [frontend README](https://github.com/team120/Universiteams-front#environment-variables)), so the cookies are first-party and dev uses `lax` + `false`. Safari drops `Secure` cookies on `http://localhost`. If your `docker.dev.env` predates this, set those two values and recreate the API container (`docker compose -p dev -f docker-compose.dev.yml up -d --force-recreate app`).
+The login cookies follow `SAME_SITE_POLICY` (`strict`, `lax` or `none`) and `SECURE_COOKIE` (`true` or `false`). The API trims and lowercases these values and refuses to start if either is invalid or if `none` is paired with `false`. In dev the frontend proxies the API through its own server (`http://localhost:3000/api`, active when `BACKEND_PROXY_TARGET` is set in the frontend's `.env.local`, see the [frontend README](https://github.com/team120/Universiteams-front#environment-variables)), so the cookies are first-party and dev uses `lax` + `false`. Safari drops `Secure` cookies on `http://localhost`. If your `docker.dev.env` predates this, set those two values and recreate the API container (`docker compose -p dev -f docker-compose.dev.yml up -d --force-recreate app`).
 
 > Docker Desktop (or another Docker Engine) must be running.
 
@@ -83,17 +83,19 @@ Two health routes follow the Kubernetes convention. Neither needs a session, and
 - **`GET /livez`** is liveness: it answers `200` while the process responds, and checks no dependency. The container healthcheck in `docker-compose.prod.yml` uses it.
 - **`GET /readyz`** is readiness: it pings Postgres and Redis, each with a 1-second timeout. It answers `200` when both are up, or `503` naming the dependency that's down and why. External monitoring polls it.
 
-`/readyz` doesn't gate traffic, because there's one replica. Traefik stops routing to an unhealthy container, so a healthcheck on `/readyz` would turn a Redis outage, which only delays emails, into a full outage.
+`/readyz` doesn't gate traffic, because there's one replica. Traefik stops routing to an unhealthy container, so a healthcheck on `/readyz` would turn a Redis outage into a full outage. Redis is needed for email jobs and routes that depend on queueing them, such as registration.
 
-Sessions live in two `HttpOnly` cookies set on login: `accessToken` (15 minutes) and `refreshToken` (7 days). When the access token has expired or its cookie is gone, `GET /auth/me` and every authenticated route renew the session with a valid refresh token and send fresh cookies in the response. Every login starts a session: its refresh token carries a session id (`jti`) that renewals and email verification keep. Logging out revokes only that session (its id goes into the `revoked_session` table for the length of a refresh token), so the user's other sessions stay open; resetting the password still ends every session. A refresh token issued before sessions had ids ends every session of the user when it logs out, and stays valid for its remaining days after it renews into a session token. Email verification and password reset links no longer stop working after a logout. Logging out also deletes both cookies (they expire right away, with the same `HttpOnly`, `SameSite` and `Secure` attributes they were set with). If the user was deleted while their access token is still valid, `GET /auth/profile`, `PUT /auth/profile` and `POST /auth/verify-email` answer `401` (`No autorizado`).
+Login and registration start a session and set two `HttpOnly` cookies: `accessToken` (15 minutes) and `refreshToken` (7 days). When the access token has expired or its cookie is gone, `GET /auth/me` and authenticated routes renew the session with a valid refresh token and send fresh cookies. The refresh token carries a session id (`jti`) that renewals and email verification keep.
 
-User emails are private. Public endpoints (`GET /projects`, `GET /projects/:id`, `GET /users`, `GET /users/:id`) return users and project members without `email`. The email is only returned to the user themselves (`GET /auth/me`, login), to a project's leaders and admins on its enrollment requests, and on invitations.
+Logging out clears both cookies with the same `HttpOnly`, `SameSite` and `Secure` attributes. With a valid refresh token that has a session id, logout also records that id in `revoked_session` for the length of a refresh token, without invalidating other sessions or email verification and password reset links. Logging out with a valid legacy refresh token without a session id, or resetting the password, invalidates all the user's refresh tokens and existing links. Neither operation revokes already-issued access tokens. A legacy refresh token stays valid for its remaining days after renewal into a session token. If the user was deleted while their access token is still valid, `GET /auth/profile`, `PUT /auth/profile` and `POST /auth/verify-email` answer `401` (`No autorizado`).
+
+User emails are private. Public endpoints (`GET /projects`, `GET /projects/:id`, `GET /users`, `GET /users/:id`) return users and project members without `email`. The user's own login, registration, logout and `GET /auth/me` responses include it, as do a project leader or admin's lists of enrollment requests and invitations, and the super-admin-only `POST /users/:id/promote`.
 
 `GET /projects` sorts before it paginates, so each page holds the next projects in order, with the project id breaking ties. Without `sortBy`, the newest projects come first (`creationDate` descending). With `sortBy` and no `order`, the order is ascending. `sortBy=facility` and `sortBy=researchDepartment` have no sort column yet and sort by creation date. `sortBy=requestEnrollmentCount` needs a session and puts the projects whose count the user can't see (not a current leader or admin) last.
 
-Each project in `GET /projects` carries a `summary` instead of the full `description`: the description's plain text (tags removed, HTML entities decoded, whitespace collapsed), cut at the last word boundary at or before 160 characters and ending with `…` when cut. It's `null` when the description is missing or has no text. `GET /projects/:id` returns the full `description` and no `summary`, and the projects nested in other responses (e.g. `GET /users/:id`) have neither.
+Each project in `GET /projects` carries a `summary` instead of the full `description`: the description's plain text (tags removed, numeric and common named HTML entities decoded, whitespace collapsed). Text longer than 160 characters is cut at the last word boundary within that limit, or cut at the limit if the first word is too long, and followed by `…`. It's `null` when the description is missing or has no text. `GET /projects/:id` returns the full `description` and no `summary`, and the projects nested in other responses (e.g. `GET /users/:id`) have neither.
 
-`generalSearch` on `GET /projects` and `GET /users` (at least 3 characters) searches the words of the term: letters, with their accents, and digits. Spaces and symbols only separate words (`o'brien` searches `o` and `brien`), and a term made only of symbols searches nothing, so the list comes back unfiltered. Every word must match, as a prefix. When a project search finds nothing, it retries with the most similar known words and returns them in `suggestedSearchTerms`. If no word is similar, or the term is only stop words (e.g. `para`), the list is empty and `suggestedSearchTerms` is left out.
+`generalSearch` on `GET /projects` and `GET /users` (at least 3 characters) searches the words of the term: letters, with their accents, and digits. Spaces and symbols only separate words (`o'brien` searches `o` and `brien`). A term made only of symbols adds no search filter. The normal search matches all words as prefixes, ignoring stop words. When the normal project search finds nothing before the other filters, it builds `suggestedSearchTerms` from similar known words and retries with only the first suggestion, without prefix matching. If there is no usable suggestion, or the term is only stop words (e.g. `para`), the list is empty and `suggestedSearchTerms` is left out.
 
 #### DB Admin
 
@@ -153,11 +155,11 @@ $ docker buildx create --name universiteams --driver docker-container --use --bo
 
 Releases don't need a local push. The CD workflow builds each image once, on `main`, and releases that same image ([ADR-0002](docs/adr/0002-build-once-promote.md)). It authenticates with the workflow's own `GITHUB_TOKEN`.
 
-- **Every push to `main`** builds each platform on a native GitHub runner and pushes `ghcr.io/team120/universiteams-api:sha-<commit>`. It also keeps the build cache, under `main`, for the next build.
+- **Every push to `main`** builds its head commit for each platform on a native GitHub runner and pushes `ghcr.io/team120/universiteams-api:sha-<commit>`. It also keeps the build cache, under `main`, for the next build.
 - **A release tag on a commit on `main`** builds nothing. It waits until that commit's `CI passed` check succeeds and its `sha-<commit>` image exists, then adds the version's tags to that same image:
   - `v1.9.0`: `1.9.0` and `latest`, then deploys;
   - `v1.9.0-rc.1` (a prerelease): `1.9.0-rc.1` only, and doesn't deploy.
-- **A release tag on a commit that isn't on `main`** builds that commit and pushes the same tags plus `sha-<commit>`, reading `main`'s cache without writing its own. A stable one then deploys.
+- **A release tag on a commit that isn't on `main`** builds that commit and pushes the same tags plus `sha-<commit>`, reading `main`'s cache without writing its own. A stable one then deploys without the promotion check above.
 - **A manual run without a version** does what a push of its ref does. On any other ref, such as a branch, it pushes only the sha tag and doesn't deploy. With a version, it's a rollback, and only on a release tag (see [Deploying](#deploying)).
 
 **Old images are deleted weekly.** The **Universiteams GHCR cleanup** workflow deletes images tagged only `sha-<commit>` once they're 30 days old, with their platform images, attestations and signatures, and the untagged one-platform indexes each build leaves behind. It keeps every image tagged with a version or `latest`, whatever its age, so every release can still be rolled back to. Until the repository variable `GHCR_CLEANUP_DELETE` is `true`, its weekly run only lists what it would delete: check that list in the run's summary first. A manual run deletes when you untick *dry run*. Deleting also needs this repository to have the **Admin** role in the package's *Manage Actions access* settings.
@@ -173,11 +175,11 @@ Production runs on an Oracle Cloud (OCI) Always Free Ampere A1 VM in `ca-montrea
 
 [release-please](https://github.com/googleapis/release-please-action) prepares each release from the Conventional Commits merged to `main`, which are the squash-merged PR titles. After each merge, the **Universiteams Release** workflow keeps a release PR open, titled like `chore(main): release 1.10.0`. It holds the next version, its `CHANGELOG.md` entry, and the `version` in `package.json` and `package-lock.json`. CI runs on it like on any PR.
 
-**To release**, merge the release PR. The workflow then tags the merge commit (`v1.10.0`) and publishes a GitHub release, and the tag starts CD. The merge also starts CI and CD's build on `main`, and the tag's run waits for both, up to 20 minutes. Then it tags the merge commit's image `1.10.0` and `latest` and deploys it. The deploy job's summary shows how long it took from the tag to deployed.
+**To release**, merge the release PR. The workflow then tags the merge commit (`v1.10.0`) and publishes a GitHub release, and the tag starts CD. The merge also starts CI and CD's build on `main`. The tag's run waits up to 20 minutes for a passing CI check and the image for both platforms. Then it tags that image `1.10.0` and `latest` and deploys it. The deploy job's summary shows how long it took from the tag to deployed.
 
-- **If the tag's run is still waiting**, `main`'s CI or build hasn't finished: their runs are under Actions on the merge commit.
-- **If it gave up after 20 minutes**, or `main`'s build failed, re-run what didn't finish, then re-run the tag's run.
-- **If it says `main` has no CD run for the commit**, as for a commit pushed to `main` together with others, run **Universiteams CD** by hand on a branch at that commit. That pushes its `sha-<commit>` image; then re-run the tag's run.
+- **If the tag's run is still waiting**, its log shows the state of CI and CD under Actions on the merge commit.
+- **If it gave up after 20 minutes**, check whether CI passed and the image is still in the registry. If `main`'s build failed, re-run it, then re-run the tag's run.
+- **If it says `main` has no CD run for the commit**, CI passed, but neither the image nor a main CD run appeared for five minutes. Run **Universiteams CD** by hand on a branch at that commit to publish its `sha-<commit>` image; then re-run the tag's run.
 - **If the merge commit's CI failed**, the tag's run stops at once, without tagging or deploying, and says so. Re-run CI if the failure was a fluke, then the tag's run. Otherwise fix `main` and release again.
 
 - `feat` bumps the minor version, `fix` the patch, and a breaking change (`feat!:`, or a `BREAKING CHANGE:` footer) the major.
@@ -195,7 +197,7 @@ $ git push origin v1.10.0-rc.1
 
 CD tags that commit's image `1.10.0-rc.1` without deploying it (see [Building images](#building-images)). release-please ignores the tag, so the changelog and the release PR don't change.
 
-**On a commit more than 30 days old**, the weekly cleanup may have deleted its `sha-<commit>` image, and the tag's run would then wait 20 minutes and give up. Run **Universiteams CD** by hand on a branch at that commit first, then push the tag. Rebuild even if the image is still there: an old sha-only image can be deleted by a cleanup run that's already under way when your tag lands.
+**On a commit more than 30 days old**, the weekly cleanup may have deleted its `sha-<commit>` image, so the tag's run can time out waiting for it. Run **Universiteams CD** by hand on a branch at that commit first, then push the tag. Rebuild even if the image is still there: an old sha-only image can be deleted by a cleanup run that's already under way when your tag lands.
 
 #### Release automation setup
 
@@ -205,11 +207,11 @@ The `release tags` ruleset lets only admins and the App create, move or delete `
 
 ### Deploying
 
-A release tag such as `v1.10.0` deploys, with Ansible, the image that `main` built from that commit once its CI passed. Only the CD workflow deploys; to roll back, run it by hand with an older version (see [`ansible/README.md`](ansible/README.md)).
+A stable release tag on `main` deploys, with Ansible, the commit's published image after CI passes. See [Building images](#building-images) for tags off `main`. Only the CD workflow deploys; to roll back, run it by hand with an older version (see [`ansible/README.md`](ansible/README.md)).
 
 ### Observability
 
-Grafana Alloy runs next to the API on the production host and ships its logs and metrics to a Grafana Cloud free stack, every minute. [ADR-0001](docs/adr/0001-observability.md) explains the choice and the free-tier budget.
+Grafana Alloy runs next to the API on the production host and ships logs and metrics to a Grafana Cloud free stack. It scrapes metrics every minute. [ADR-0001](docs/adr/0001-observability.md) explains the choice and the free-tier budget.
 
 | Source | Logs | Metrics |
 | :----- | :--- | :------ |
@@ -220,7 +222,7 @@ Grafana Alloy runs next to the API on the production host and ships its logs and
 | Redis | | Up, clients, memory, commands, hits and misses, keys, evictions |
 | Backups | | `universiteams_backup_last_success_timestamp_seconds` and the dump's size |
 
-Every series and log line has an `env` label: `prod` in production. Session cookies are redacted from the API's logs, and the health checks aren't logged.
+Every series and log line Alloy ships has an `env` label: `prod` in production. Session cookies are redacted from the API's logs, and routine health check requests aren't logged. Terminus still logs check failures.
 
 - **Setup:** [`terraform/grafana/README.md`](terraform/grafana/README.md) creates Alloy's token and lists the **production** variables and secrets CD needs (see also [`ansible/README.md`](ansible/README.md#deploy)).
 - **Configuration:** [`alloy/config.alloy`](alloy/config.alloy). It sends only the metrics on its keep-list, to stay well within the free tier's 10k series: to chart a new one, add it there. A change reaches production with the next release.
@@ -292,6 +294,8 @@ The assignment ignores how long each suite takes, so a new suite moves the other
 
 ## Lint
 
+The fix targets for lint and format use the dev container and need `docker.dev.env`. The check-only targets use the test container and need `docker.test.env`.
+
 ```bash
 # fix
 make lint
@@ -318,7 +322,7 @@ The **Universiteams CI** workflow (`.github/workflows/ci.yml`) runs on every PR 
 - `ci-scripts`: runs the tests in `.github/scripts/tests/`.
 - `unit`: builds the image's `base` stage and runs the unit tests, as `make test` does, but on `docker-compose.ci.yml` where `make` uses `docker-compose.test.yml`. The two files run the same Postgres and Redis. It's the one job that writes the image's layers to the GitHub Actions cache.
 - `e2e`: runs the E2E suites in parallel shards (see Test), each building `base` from that cache.
-- `lint-and-format`: as `make typecheck`, `make lint-check` and `make format-check` do.
+- `lint-and-format`: runs `npm run typecheck`, `npm run lint:check` and `npm run format:check` directly on the runner. The local Make targets run the same scripts in Docker.
 - `terraform`: checks both Terraform root modules, `terraform/` and `terraform/grafana/`.
 - `alloy`: checks `alloy/config.alloy`, and that the Grafana dashboards and alerts in `terraform/grafana/` query only metrics Alloy sends.
 - `ansible-lint`: lints and tests `ansible/`.

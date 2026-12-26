@@ -20,9 +20,9 @@ What we need:
 
 ## Decision
 
-- **Publish on `main`.** CD also runs on every push to `main`. It builds `prod` for both platforms with `docker/github-builder`, as before, and pushes only `sha-<commit>`. It writes the build cache with every layer (`cache-mode: max`), under `main`, where every later run can read it. `main`'s runs are never cancelled, since a release may need any of their images.
-- **Promote on the tag.** A `v*` tag on a commit on `main` builds nothing. [`wait-for-main-image.sh`](../../.github/scripts/wait-for-main-image.sh) waits, for at most 20 minutes, until the commit's `CI passed` check succeeds and `sha-<commit>` exists for both platforms. It stops at once if that check, or `main`'s CD run for the commit, fails. Then `docker buildx imagetools create` adds `X.Y.Z`, plus `latest` when it isn't a prerelease, to that digest, and the job checks that every tag resolves to it. A stable version then deploys, as before.
-- **Everything else as before.** A tag on a commit that isn't on `main` builds as before, reading `main`'s cache without writing one. A manual run with a `version` is a rollback and builds nothing. A manual run without one, on another ref, pushes `sha-<commit>`.
+- **Publish on `main`.** CD runs on every push to `main`. It builds `prod` for both platforms from the head commit with `docker/github-builder` and pushes only `sha-<commit>`. It writes the build cache with every layer (`cache-mode: max`), under `main`, where every later run can read it. `main`'s runs are never cancelled, since a release may need any of their images.
+- **Promote on the tag.** A `v*` tag on a commit on `main` builds nothing. [`wait-for-main-image.sh`](../../.github/scripts/wait-for-main-image.sh) waits, for at most 20 minutes, until the commit's `CI passed` check succeeds and `sha-<commit>` exists for both platforms. It stops at once if that check, or `main`'s CD run for the commit, fails. If CI has passed but neither an image nor a main CD run appears for five minutes, it stops with instructions to build the image by hand. On success, `docker buildx imagetools create` adds `X.Y.Z`, plus `latest` when it isn't a prerelease, to that digest, and the job checks that every tag resolves to it. A stable version then deploys, as before.
+- **Everything else as before.** A tag on a commit that isn't on `main` builds as before, reading `main`'s cache without writing one. A stable off-main tag can deploy without the promotion gate. A manual run with a `version` is a rollback on a release tag and builds nothing. A manual run without one, on a branch other than `main`, pushes `sha-<commit>`.
 - **No cache under tags.** The tag's runs write no build cache, and the deploy job no longer caches pip, which also saved an entry under the tag.
 - **The time from tag to deployed** goes into the deploy run's summary.
 
@@ -39,16 +39,16 @@ What we need:
 
 **Easier**
 
-- What deploys is what `main` built from a commit whose CI passed: `X.Y.Z` and `sha-<commit>` are the same digest, with the same provenance and signatures, which the builder keeps in the registry.
-- A failed CI on the release commit stops the release before anything is tagged.
-- Every `main` commit has an image that can be pulled and tried.
+- For a release promoted from `main`, what deploys is what `main` built from a commit whose CI passed: `X.Y.Z` and `sha-<commit>` are the same digest, with the same provenance and signatures, which the builder keeps in the registry.
+- Failed CI on a release commit on `main` stops promotion before the image gets version tags.
+- Each successful publish run on `main` makes an image that can be pulled and tried.
 - Builds on `main` reuse each other's cache.
 
 **Harder**
 
-- CI and CD still build separately: CI tests the image's `base` stage, while CD builds `prod` for both platforms. So CI's pass vouches for the commit, not for the published image, and arm64 runs no tests.
-- Each merge to `main` adds an image of about 105 MB to GHCR. That's free for a public package, and a weekly cleanup deletes the ones only tagged `sha-<commit>` after 30 days ([#365](https://github.com/team120/Universiteams/issues/365)).
-- A release waits for `main`'s CI and build, usually a few minutes after the tag. If either is slow or flaky, the tag's run has to be re-run after them.
+- CI and CD still build separately: CI runs the unit and E2E tests on the `base` stage, while CD builds `prod` for both platforms. So CI's pass vouches for the commit, not for the published image, and arm64 runs no tests.
+- Each successful build on `main` adds an image of about 105 MB to GHCR. That's free for a public package. The weekly cleanup lists sha-only images older than 30 days, and deletes them only when `GHCR_CLEANUP_DELETE` is enabled ([#365](https://github.com/team120/Universiteams/issues/365)).
+- A release on `main` waits for a passing CI check and the published image, usually a few minutes after the tag. If the tag's run fails or times out, re-run it after fixing the failed step or making the image available.
 - Tags off `main`, which only admins and the release App can create, still rebuild. They should be rare.
 
 **To revisit**

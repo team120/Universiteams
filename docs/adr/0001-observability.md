@@ -22,7 +22,7 @@ What we need:
   - every container's logs, with the API's JSON `level` as a label, and the host's journal;
   - host metrics (node exporter), each container's metrics (cAdvisor), Traefik's, Postgres's (as a `monitor` role with `pg_monitor`) and Redis's, every minute, through a keep-list;
   - the nightly backup's last success time, from a textfile the backup script writes.
-- **Grafana-side resources as code:** a separate Terraform root module, [`terraform/grafana/`](../../terraform/grafana/README.md), with its state in the existing OCI bucket under its own key. It starts with Alloy's write-only token (#318); dashboards, alert rules, the Telegram and email contact points and the synthetic checks follow (#319).
+- **Grafana-side resources as code:** a separate Terraform root module, [`terraform/grafana/`](../../terraform/grafana/README.md), with its state in the existing OCI bucket under its own key. The first step was Alloy's write-only token (#318). Dashboards, alert rules, and Telegram and email routing are now managed there; synthetic checks are still planned (#319).
 - **Credentials:** Alloy's token and the `monitor` password are `production` environment secrets that CD writes to `alloy.env` on the host, apart from the app's `docker.prod.env`. Terraform's own token stays in a local, gitignored `terraform.tfvars`, like OCI's credentials.
 - **An `env` label on every series and log line** (`prod`; `local` for `make obs`), so a QA environment (#302) can share the stack.
 
@@ -56,7 +56,7 @@ The free tier (checked 2026-12-08) allows 10k active series, 50 GB of logs a mon
 
 **Easier**
 
-- Alerts reach the team when the host, Docker or Alloy is down: Grafana Cloud evaluates the rules, and the synthetic checks come from outside.
+- Alerts reach the team when the host, Docker or Alloy is down: Grafana Cloud evaluates the rules outside the host.
 - Dashboards and alert rules are reviewed in PRs, and `make obs` tries pipeline changes locally first.
 - A QA environment can ship to the same stack under another `env`.
 

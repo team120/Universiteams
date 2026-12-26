@@ -4,19 +4,19 @@ Universiteams API: a platform for university research projects. Students and tea
 
 ## Running checks
 
-Tooling runs inside Docker; the host has no `node_modules`. Test and check targets need `docker.test.env` (no secrets); create it once with `./create-test-env-file.sh`.
+Local app checks run inside Docker; no host `node_modules` is needed. Test and check-only targets need `docker.test.env` (no secrets); create it once with `./create-test-env-file.sh`.
 
 - Unit tests: `make test` (coverage: `make cov`)
 - E2E tests: `make e2e`, every suite in one process (CI splits them into shards; see the README's "Test")
 - Type-check `src/` and `test/`: `make typecheck` (ts-jest checks only the files a test imports)
-- Lint and format: `make lint-check` and `make format-check` (what CI runs); `make lint` and `make format` apply fixes
+- Lint and format: `make lint-check` and `make format-check` run the same npm checks as CI, in Docker; `make lint` and `make format` apply fixes in the dev container and need `docker.dev.env`
 
 ## Conventions
 
 - Commits and PR titles follow Conventional Commits. PRs are squash-merged.
 - Each `feat` and `fix` PR title becomes a `CHANGELOG.md` entry, so write it for someone reading the changelog. release-please writes `CHANGELOG.md` in its release PR; don't edit it by hand. See the README's Releasing section.
 - Code, comments, commits, and docs are in English. Business error messages (exceptions we throw) are in Spanish. Request validation details stay as class-validator writes them (English).
-- Every variable is documented in `docker.dev.env.example`. Env files are never committed.
+- App settings are documented in `docker.dev.env.example`; Alloy has its own `alloy.env.example`. Don't commit working env files.
 
 ## Review guidelines
 
