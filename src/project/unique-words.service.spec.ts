@@ -213,7 +213,7 @@ describe('UniqueWordsService', () => {
       redefineGetOneStopWordsResolvedValue({ word: 'de' });
       await service.getMatchingWords('de').then((terms) => {
         expect(terms).toEqual(['']);
-        expect(uniqueWordsRepoMock.createQueryBuilder).toBeCalledTimes(0);
+        expect(uniqueWordsRepoMock.createQueryBuilder).toHaveBeenCalledTimes(0);
       });
     });
   });
@@ -260,7 +260,7 @@ describe('UniqueWordsService', () => {
         expect(terms[0]).toEqual('testing empresas');
         expect(terms[1]).toEqual('trampas empalme');
         expect(terms[2]).toEqual('trello encargues');
-        expect(uniqueWordsRepoMock.createQueryBuilder).toBeCalledTimes(2);
+        expect(uniqueWordsRepoMock.createQueryBuilder).toHaveBeenCalledTimes(2);
       });
     });
   });
