@@ -11,6 +11,7 @@ from pathlib import Path
 import yaml
 
 ANSIBLE = Path(__file__).resolve().parent.parent
+REPO = ANSIBLE.parent
 BACKUP_TEMPLATES = {path.name for path in (ANSIBLE / "templates").glob("universiteams-backup*.j2")}
 
 
@@ -74,6 +75,39 @@ class BackupTest(unittest.TestCase):
         for playbook in sorted(others):
             with self.subTest(playbook):
                 self.assertEqual(set(), BACKUP_TEMPLATES & installed_templates(playbook).keys())
+
+
+class DigestDeployTest(unittest.TestCase):
+    def test_deploy_requires_and_writes_the_recorded_digest(self):
+        playbook = yaml.safe_load((ANSIBLE / "deploy.yml").read_text())[0]
+        digest_assertions = [
+            task["ansible.builtin.assert"]
+            for task in playbook["tasks"]
+            if task.get("name") == "Require an image digest to deploy"
+        ]
+        self.assertEqual(len(digest_assertions), 1)
+        assertion = digest_assertions[0]["that"]
+        assertion_text = " ".join(assertion) if isinstance(assertion, list) else assertion
+        self.assertIn("api_digest", assertion_text)
+        self.assertIn("^sha256:[0-9a-f]{64}$", assertion_text)
+
+        env_writes = [
+            task["ansible.builtin.copy"]["content"]
+            for task in playbook["tasks"]
+            if task.get("name") == "Set the image tag, digest and data directory"
+        ]
+        self.assertEqual(len(env_writes), 1)
+        self.assertIn("API_DIGEST={{ api_digest }}", env_writes[0])
+
+    def test_compose_and_cd_deploy_use_the_digest(self):
+        compose = (REPO / "docker-compose.prod.yml").read_text()
+        self.assertIn("${API_DIGEST", compose)
+        self.assertIn("API_TAG:-latest", compose)
+
+        workflow = yaml.safe_load((REPO / ".github/workflows/cd.yml").read_text())
+        deploy_steps = workflow["jobs"]["deploy"]["steps"]
+        deploy = next(step for step in deploy_steps if step.get("name") == "Deploy")
+        self.assertIn('-e api_digest="$DIGEST"', deploy["run"])
 
 
 if __name__ == "__main__":

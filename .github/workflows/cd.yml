@@ -1,15 +1,12 @@
 name: Universiteams CD
 
-# Builds the image once, on main, and releases that same image (README, "Releasing"; docs/adr/0002-build-once-promote.md).
-# - A push to main publishes sha-<commit>, and writes the build cache, which lives under main.
-# - A v* tag on a commit on main promotes that commit's image: once its CI passed and its image
-#   exists, it adds <version>, plus latest when it isn't a prerelease, to the same digest without
-#   rebuilding, then deploys a stable version.
-# - A v* tag on a commit that isn't on main builds and pushes as before, reading main's cache
-#   without writing one under the tag, then deploys a stable version.
-# - A manual run with a version, on the current release tag, deploys that published version
-#   without building: that's how to roll back. Without a version, it does what a push of its ref
-#   does, and on any other ref it only pushes sha-<commit>.
+# Builds the image once and deploys releases by the digest recorded by the run that built or
+# promoted it (README, "Releasing"; docs/adr/0002-build-once-promote.md).
+# - A push to main builds the image and writes the build cache, which lives under main.
+# - A v* tag on a commit on main promotes the digest recorded by main's run after its CI passed.
+# - A v* tag off main builds the image, reading main's cache without writing one under the tag.
+# - A manual run with a version on the current release tag deploys that release run's recorded
+#   digest without building: that's how to roll back. Other branch runs can't build or publish.
 on:
   push:
     branches:
@@ -29,42 +26,23 @@ permissions:
 
 jobs:
   # Decides what this run does: publish (main), promote or build (a v* tag on or off main),
-  # rollback (a version given by hand), or build (any other ref).
+  # or rollback (a version given by hand). Other refs can't publish.
   plan:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       mode: ${{ steps.plan.outputs.mode }}
     steps:
+      - uses: actions/checkout@v7
       - name: Choose what to do
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
-        run: |
-          if [ -n "$VERSION" ]; then
-            mode=rollback
-          elif [ "$GITHUB_REF" = refs/heads/main ]; then
-            mode=publish
-          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            # ahead or identical: main contains the tagged commit.
-            if ! status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...main" --jq .status); then
-              echo "::error::Couldn't tell whether $GITHUB_SHA is on main. Re-run this run."
-              exit 1
-            fi
-            case "$status" in
-              ahead | identical) mode=promote ;;
-              *) mode=build ;;
-            esac
-            echo "$GITHUB_SHA compared with main: $status."
-          else
-            mode=build
-          fi
-          echo "mode=$mode" >> "$GITHUB_OUTPUT"
-          echo "This run will $mode."
+        run: bash .github/scripts/cd-plan.sh >> "$GITHUB_OUTPUT"
 
   # Builds docker-bake.hcl's prod target, each platform on a native runner, and pushes one multi-platform image.
-  # Every build publishes sha-<commit>; a v* tag off main also publishes <version>, plus latest when it isn't a prerelease.
+  # A v* tag off main also publishes <version>, plus latest when it isn't a prerelease.
   # Main writes the cache with every layer (max), so main's next build and a tag off main reuse it.
   # A tag off main only reads it: a tag's cache could serve no other run.
   build:
@@ -96,14 +74,40 @@ jobs:
           username: ${{ github.repository_owner }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-  # Releases the image that main built from this commit: waits until the commit's CI passed and
-  # its sha-<commit> image exists (.github/scripts/wait-for-main-image.sh), then adds the version's
-  # tags to that digest. Nothing is rebuilt, so the release is the image main published.
+  # Store the reusable build's index digest in this run's artifact for later promotion or deploy.
+  record:
+    needs: build
+    if: ${{ needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Record the image digest
+        env:
+          DIGEST: ${{ needs.build.outputs.digest }}
+        run: |
+          if ! [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::The build returned an invalid image digest."
+            exit 1
+          fi
+          jq -n --arg sha "$GITHUB_SHA" --arg digest "$DIGEST" '{sha: $sha, digest: $digest}' > image-digest.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: image-digest
+          path: image-digest.json
+          retention-days: 90
+          overwrite: true
+
+  # Releases the digest recorded by main's own run: waits until the commit's CI passed and the
+  # run's image-digest artifact exists (.github/scripts/wait-for-main-image.sh), then adds the
+  # version's tags to that digest. Nothing is rebuilt.
   promote:
     needs: plan
     if: ${{ needs.plan.outputs.mode == 'promote' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    outputs:
+      digest: ${{ steps.image.outputs.digest }}
     permissions:
       contents: read # to check out the script
       checks: read # to read the commit's CI passed check
@@ -151,6 +155,17 @@ jobs:
             fi
             echo "$IMAGE:$tag is $DIGEST."
           done
+      - name: Record the promoted digest
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          jq -n --arg sha "$GITHUB_SHA" --arg digest "$DIGEST" '{sha: $sha, digest: $digest}' > image-digest.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: image-digest
+          path: image-digest.json
+          retention-days: 90
+          overwrite: true
 
   # The only way to deploy: ansible/deploy.yml refuses to run outside GitHub Actions.
   # A stable release tag deploys after its promotion, or its build when it's off main. A manual
@@ -175,23 +190,39 @@ jobs:
       group: production
       cancel-in-progress: false
     steps:
-      # Fails before touching the host on a version that isn't X.Y.Z (such as
-      # v1.9.0+build.1, which has no image tag) or that was never published.
+      - uses: actions/checkout@v7
+      # Fails before touching the host if its version or source digest is invalid.
       - name: Choose the version
         id: version
         env:
           REQUESTED: ${{ inputs.version }}
+          MODE: ${{ needs.plan.outputs.mode }}
+          GH_TOKEN: ${{ github.token }}
+          BUILD_DIGEST: ${{ needs.build.outputs.digest }}
+          PROMOTE_DIGEST: ${{ needs.promote.outputs.digest }}
         run: |
           version=${REQUESTED:-${GITHUB_REF_NAME#v}}
           if ! [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::Only stable versions such as 1.9.0 deploy."
             exit 1
           fi
-          docker buildx imagetools inspect "ghcr.io/team120/universiteams-api:$version" > /dev/null
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          # A version given by hand is a deliberate rollback, so it may be older than the deployed one.
-          if [ -n "$REQUESTED" ]; then echo "allow_downgrade=true"; else echo "allow_downgrade=false"; fi >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v7
+          if [ -n "$REQUESTED" ]; then
+            digest=$(VERSION="$version" bash .github/scripts/release-digest.sh)
+          elif [ "$MODE" = promote ]; then
+            digest=$PROMOTE_DIGEST
+          else
+            digest=$BUILD_DIGEST
+          fi
+          if ! [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::No valid image digest is available for $version."
+            exit 1
+          fi
+          {
+            echo "version=$version"
+            echo "digest=$digest"
+            # A version given by hand is a deliberate rollback, so it may be older than the deployed one.
+            if [ -n "$REQUESTED" ]; then echo "allow_downgrade=true"; else echo "allow_downgrade=false"; fi
+          } >> "$GITHUB_OUTPUT"
       # No pip cache: on a tag it would save a cache entry under refs/tags/*, which no other run can use.
       - uses: actions/setup-python@v7
         with:
@@ -241,6 +272,7 @@ jobs:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
           SERVER_USER: ${{ secrets.SERVER_USER }}
           VERSION: ${{ steps.version.outputs.version }}
+          DIGEST: ${{ steps.version.outputs.digest }}
           ALLOW_DOWNGRADE: ${{ steps.version.outputs.allow_downgrade }}
         run: |
           # An empty inventory matches no host, and Ansible would report success.
@@ -250,6 +282,7 @@ jobs:
             -u "$SERVER_USER" \
             --private-key ~/.ssh/deploy_key \
             -e api_tag="$VERSION" \
+            -e api_digest="$DIGEST" \
             -e allow_downgrade="$ALLOW_DOWNGRADE"
       # A tag's run is created within seconds of the tag's push, and keeps that time when it's
       # re-run, so this is the time from tag to deployed, waits and re-runs included.

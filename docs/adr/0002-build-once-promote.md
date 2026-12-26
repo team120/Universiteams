@@ -20,9 +20,12 @@ What we need:
 
 ## Decision
 
-- **Publish on `main`.** CD runs on every push to `main`. It builds `prod` for both platforms from the head commit with `docker/github-builder` and pushes only `sha-<commit>`. It writes the build cache with every layer (`cache-mode: max`), under `main`, where every later run can read it. `main`'s runs are never cancelled, since a release may need any of their images.
-- **Promote on the tag.** A `v*` tag on a commit on `main` builds nothing. [`wait-for-main-image.sh`](../../.github/scripts/wait-for-main-image.sh) waits, for at most 20 minutes, until the commit's `CI passed` check succeeds and `sha-<commit>` exists for both platforms. It stops at once if that check, or `main`'s CD run for the commit, fails. If CI has passed but neither an image nor a main CD run appears for five minutes, it stops with instructions to build the image by hand. On success, `docker buildx imagetools create` adds `X.Y.Z`, plus `latest` when it isn't a prerelease, to that digest, and the job checks that every tag resolves to it. A stable version then deploys, as before.
-- **Everything else as before.** A tag on a commit that isn't on `main` builds as before, reading `main`'s cache without writing one. A stable off-main tag can deploy without the promotion gate. A manual run with a `version` is a rollback on a release tag and builds nothing. A manual run without one, on a branch other than `main`, pushes `sha-<commit>`.
+**Amended (2026-12-26):** Promotion and deployment now use the digest recorded by the successful main or release run, not the mutable `sha-<commit>` tag. Branch runs no longer build or publish images.
+
+- **Publish on `main`.** CD runs on every push to `main`. It builds `prod` for both platforms from the head commit with `docker/github-builder`, pushes a short-SHA tag for traceability, and records the index digest in that run's `image-digest` artifact. It writes the build cache with every layer (`cache-mode: max`), under `main`, where every later run can read it. `main`'s runs are never cancelled, since a release may need their artifacts.
+- **Promote on the tag.** A `v*` tag on a commit on `main` builds nothing. [`wait-for-main-image.sh`](../../.github/scripts/wait-for-main-image.sh) waits, for at most 20 minutes, until the commit's `CI passed` check succeeds and main's successful CD run records its digest. It stops at once if that check or main's CD run fails. If CI has passed but no main CD run appears for five minutes, it stops with instructions to tag the newest commit in the push. On success, `docker buildx imagetools create` adds `X.Y.Z`, plus `latest` when it isn't a prerelease, to the recorded digest, and the job checks that every tag resolves to it. A stable version then deploys by that digest.
+- **Release tags off main.** A `v*` tag on a commit that isn't on `main` builds that commit, reading `main`'s cache without writing one. It records the digest in its own run; a stable version deploys by that digest.
+- **Rollback and other refs.** A manual run with a `version` on a release tag looks up that version's successful release run and deploys its recorded digest. A manual run on any other branch without a version is refused; it can't build or publish.
 - **No cache under tags.** The tag's runs write no build cache, and the deploy job no longer caches pip, which also saved an entry under the tag.
 - **The time from tag to deployed** goes into the deploy run's summary.
 
@@ -39,7 +42,7 @@ What we need:
 
 **Easier**
 
-- For a release promoted from `main`, what deploys is what `main` built from a commit whose CI passed: `X.Y.Z` and `sha-<commit>` are the same digest, with the same provenance and signatures, which the builder keeps in the registry.
+- For a release promoted from `main`, what deploys is the digest `main` recorded for a commit whose CI passed. Version tags receive that same digest, with the same provenance and signatures, but the tags aren't used as the deployment identity.
 - Failed CI on a release commit on `main` stops promotion before the image gets version tags.
 - Each successful publish run on `main` makes an image that can be pulled and tried.
 - Builds on `main` reuse each other's cache.
@@ -53,7 +56,7 @@ What we need:
 
 **To revisit**
 
-- Testing the published image itself, such as a smoke test of `sha-<commit>` on both platforms before a release can promote it.
+- Testing the published image itself, such as a smoke test of the recorded digest on both platforms before a release can promote it.
 - The builder signs its attestations with cosign and stores them in the registry, not in GitHub's attestation store, so `gh attestation verify` needs `--bundle-from-oci`. This was already the case before this change; check it on the first promoted release.
 - ~~A retention policy for old `sha-*` images.~~ Done in [#365](https://github.com/team120/Universiteams/issues/365).
 - Once the first release has promoted, delete the old cache entries under `refs/tags/*` (`gh cache delete`).
