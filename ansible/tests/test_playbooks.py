@@ -5,6 +5,9 @@ when someone runs that playbook by hand. Run with `make ansible-check`: PyYAML c
 with ansible/.venv.
 """
 
+import os
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -108,6 +111,78 @@ class DigestDeployTest(unittest.TestCase):
         deploy_steps = workflow["jobs"]["deploy"]["steps"]
         deploy = next(step for step in deploy_steps if step.get("name") == "Deploy")
         self.assertIn('-e api_digest="$DIGEST"', deploy["run"])
+
+    def test_choose_version_emits_plain_digest_for_rollback_and_promote(self):
+        workflow = yaml.safe_load((REPO / ".github/workflows/cd.yml").read_text())
+        deploy_steps = workflow["jobs"]["deploy"]["steps"]
+        choose_version = next(step for step in deploy_steps if step.get("name") == "Choose the version")
+        expected_digest = f"sha256:{'a' * 64}"
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            release_script = root / ".github/scripts/release-digest.sh"
+            release_script.parent.mkdir(parents=True)
+            release_script.write_text(f"printf '%s\\n' 'digest={expected_digest}'\n")
+
+            for values, expected in (
+                (
+                    {
+                        "REQUESTED": "1.2.3",
+                        "GITHUB_REF_NAME": "v1.2.4",
+                        "MODE": "rollback",
+                        "PROMOTE_DIGEST": "",
+                    },
+                    ["version=1.2.3", f"digest={expected_digest}", "allow_downgrade=true"],
+                ),
+                (
+                    {
+                        "REQUESTED": "",
+                        "GITHUB_REF_NAME": "v1.2.3",
+                        "MODE": "promote",
+                        "PROMOTE_DIGEST": expected_digest,
+                    },
+                    ["version=1.2.3", f"digest={expected_digest}", "allow_downgrade=false"],
+                ),
+            ):
+                with self.subTest(mode=values["MODE"]):
+                    output = root / "output"
+                    environment = os.environ.copy()
+                    environment.update(
+                        values,
+                        BUILD_DIGEST="",
+                        GITHUB_OUTPUT=str(output),
+                    )
+                    result = subprocess.run(
+                        ["bash", "-c", choose_version["run"]],
+                        cwd=root,
+                        env=environment,
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
+                    self.assertEqual(output.read_text().splitlines(), expected)
+                    output.unlink()
+
+            environment = os.environ.copy()
+            environment.update(
+                REQUESTED="",
+                GITHUB_REF_NAME="v1.2.3",
+                MODE="promote",
+                PROMOTE_DIGEST="not-a-digest",
+                BUILD_DIGEST="",
+                GITHUB_OUTPUT=str(root / "invalid-output"),
+            )
+            result = subprocess.run(
+                ["bash", "-c", choose_version["run"]],
+                cwd=root,
+                env=environment,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("No valid image digest", result.stdout)
 
 
 if __name__ == "__main__":

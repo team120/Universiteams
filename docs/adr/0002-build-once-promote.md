@@ -57,6 +57,6 @@ What we need:
 **To revisit**
 
 - Testing the published image itself, such as a smoke test of the recorded digest on both platforms before a release can promote it.
-- The builder signs its attestations with cosign and stores them in the registry, not in GitHub's attestation store, so `gh attestation verify` needs `--bundle-from-oci`. This was already the case before this change; check it on the first promoted release.
+- Verifying these signatures before promoting is a possible extra check, but a signed attestation manifest must also be checked against the platform manifest its in-toto subject names, since the index that pairs them is unsigned; the recorded digest already pins the whole index.
 - ~~A retention policy for old `sha-*` images.~~ Done in [#365](https://github.com/team120/Universiteams/issues/365).
 - Once the first release has promoted, delete the old cache entries under `refs/tags/*` (`gh cache delete`).

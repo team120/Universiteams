@@ -207,7 +207,8 @@ jobs:
             exit 1
           fi
           if [ -n "$REQUESTED" ]; then
-            digest=$(VERSION="$version" bash .github/scripts/release-digest.sh)
+            out=$(VERSION="$version" bash .github/scripts/release-digest.sh)
+            digest=${out#digest=}
           elif [ "$MODE" = promote ]; then
             digest=$PROMOTE_DIGEST
           else
