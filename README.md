@@ -320,14 +320,15 @@ The **Universiteams CI** workflow (`.github/workflows/ci.yml`) runs on every PR 
 
 - `changes`: decides whether the app jobs run, with `.github/scripts/changes.sh`. It takes a few seconds, and the app jobs start when it ends.
 - `ci-scripts`: runs the tests in `.github/scripts/tests/`.
-- `unit`: builds the image's `base` stage and runs the unit tests, as `make test` does, but on `docker-compose.ci.yml` where `make` uses `docker-compose.test.yml`. The two files run the same Postgres and Redis. It's the one job that writes the image's layers to the GitHub Actions cache.
-- `e2e`: runs the E2E suites in parallel shards (see Test), each building `base` from that cache.
+- `test-image`: builds the image's `base` stage once, with its layers cached in the GitHub Actions cache, and uploads it as an artifact kept for one day. To re-run a test job after that, re-run all jobs.
+- `unit`: loads that image and runs the unit tests, as `make test` does, but on `docker-compose.ci.yml` where `make` uses `docker-compose.test.yml`. The two files run the same Postgres and Redis.
+- `e2e`: runs the E2E suites in parallel shards (see Test), each loading the same image.
 - `lint-and-format`: runs `npm run typecheck`, `npm run lint:check` and `npm run format:check` directly on the runner. The local Make targets run the same scripts in Docker.
 - `terraform`: checks both Terraform root modules, `terraform/` and `terraform/grafana/`.
 - `alloy`: checks `alloy/config.alloy`, and that the Grafana dashboards and alerts in `terraform/grafana/` query only metrics Alloy sends.
 - `ansible-lint`: lints and tests `ansible/`.
 
-`unit`, `e2e` and `lint-and-format` are the app jobs. On a PR, they're skipped when every changed file is one of these, and isn't a `.ts` or `.js` file:
+`test-image`, `unit`, `e2e` and `lint-and-format` are the app jobs. On a PR, they're skipped when every changed file is one of these, and isn't a `.ts` or `.js` file:
 
 - under `terraform/`, `ansible/`, `alloy/`, `traefik/` or `docs/`;
 - a Markdown file;
