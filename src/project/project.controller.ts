@@ -61,7 +61,7 @@ export class ProjectController {
   @ApiCookieAuth()
   @Post()
   async create(
-    @Body() project: ProjectCreateDto,
+    @Body(AppValidationPipe) project: ProjectCreateDto,
     @Req() request: RequestWithUser,
   ) {
     return this.projectService.create(project, request.currentUser);
@@ -82,7 +82,7 @@ export class ProjectController {
   @Put(':id')
   async update(
     @Param('id', ParseIntPipe) id: number,
-    @Body() project: ProjectUpdateDto,
+    @Body(AppValidationPipe) project: ProjectUpdateDto,
     @Req() request: RequestWithUser,
   ) {
     return this.projectService.update(id, project, request.currentUser);
@@ -334,7 +334,7 @@ export class ProjectController {
     @Req() request: RequestWithUser,
     @Param('id', ParseIntPipe) id: number,
     @Param('userId', ParseIntPipe) userId: number,
-    @Body() enrollRequestAdminDto: EnrollmentChangeRole,
+    @Body(AppValidationPipe) enrollRequestAdminDto: EnrollmentChangeRole,
   ) {
     await this.projectService.changeUserRole(
       id,
