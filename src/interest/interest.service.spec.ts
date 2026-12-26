@@ -3,6 +3,7 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { PinoLogger } from 'nestjs-pino';
 import { DbException } from '../utils/exceptions/exceptions';
 import { SerializationModule } from '../utils/serialization/serialization.module';
+import { InterestCreateDto } from './dtos/interest.create.dto';
 import { Interest } from './interest.entity';
 import { InterestService } from './interest.service';
 
@@ -11,6 +12,8 @@ describe('InterestService', () => {
   const interestRepositoryMock = {
     find: jest.fn(),
     findOne: jest.fn(),
+    create: jest.fn((interest: Partial<Interest>) => interest as Interest),
+    save: jest.fn(),
     manager: { transaction: jest.fn() },
   };
 
@@ -36,6 +39,8 @@ describe('InterestService', () => {
   afterEach(() => {
     interestRepositoryMock.find.mockReset();
     interestRepositoryMock.findOne.mockReset();
+    interestRepositoryMock.create.mockClear();
+    interestRepositoryMock.save.mockReset();
     interestRepositoryMock.manager.transaction.mockReset();
   });
 
@@ -81,6 +86,26 @@ describe('InterestService', () => {
       expect(queries[0]).toContain('project_interest');
       expect(queries[1]).toContain('user_interest');
       expect(manager.delete).toHaveBeenCalledWith(Interest, 5);
+    });
+  });
+
+  describe('create method', () => {
+    it('should save only the name from the create DTO', async () => {
+      const name = 'New interest';
+      const createDto = {
+        name,
+        id: 1,
+        verified: true,
+        users: [{ id: 1 }],
+        projects: [{ id: 1 }],
+      } as unknown as InterestCreateDto;
+      interestRepositoryMock.findOne.mockResolvedValue(null);
+      interestRepositoryMock.save.mockResolvedValue({ id: 2, name });
+
+      await service.create(createDto);
+
+      expect(interestRepositoryMock.create).toHaveBeenCalledWith({ name });
+      expect(interestRepositoryMock.save).toHaveBeenCalledWith({ name });
     });
   });
 });

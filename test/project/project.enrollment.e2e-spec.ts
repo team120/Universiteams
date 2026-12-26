@@ -451,11 +451,14 @@ describe('Project enrollments (e2e)', () => {
     });
 
     describe('when an admin changes the role of a member', () => {
-      const changeRole = async (cookie: string) =>
+      const changeRole = async (
+        cookie: string,
+        role: string = ProjectRole.Admin,
+      ) =>
         request(app.getHttpServer())
           .put(`/projects/${projectId}/enrollments/${outsiderId}/change-role`)
           .set('Cookie', cookie)
-          .send({ role: ProjectRole.Admin });
+          .send({ role });
 
       it('should change the role', async () => {
         await enrollOutsiderAsMember();
@@ -464,6 +467,15 @@ describe('Project enrollments (e2e)', () => {
         expect(res.status).toBe(200);
         const enrollment = await getOutsiderEnrollment();
         expect(enrollment.role).toBe(ProjectRole.Admin);
+      });
+
+      it('should reject an unsupported role', async () => {
+        await enrollOutsiderAsMember();
+        const res = await changeRole(await login(leader), 'invalid');
+
+        expect(res.status).toBe(400);
+        const enrollment = await getOutsiderEnrollment();
+        expect(enrollment.role).toBe(ProjectRole.Member);
       });
 
       it('should not change the role of a user who is not a member', async () => {

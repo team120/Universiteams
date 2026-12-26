@@ -68,7 +68,7 @@ export class InterestService {
 
   async create(createDto: InterestCreateDto): Promise<InterestShowDto> {
     this.logger.debug('Create a new interest');
-    const interest = this.entityMapper.mapValue(Interest, createDto);
+    const interest = this.interestRepository.create({ name: createDto.name });
     const existingInterest = await this.interestRepository.findOne({
       where: { name: interest.name },
     });

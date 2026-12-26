@@ -71,7 +71,11 @@ export class InstitutionService {
     createDto: InstitutionCreateDto,
   ): Promise<InstitutionCreatedShowDto> {
     this.logger.debug('Create a new institution');
-    const university = this.entityMapper.mapValue(Institution, createDto);
+    const university = {
+      name: createDto.name,
+      abbreviation: createDto.abbreviation,
+      web: createDto.web,
+    };
     const existingUniversity = await this.institutionRepository.findOne({
       where: { name: university.name },
     });
@@ -122,7 +126,12 @@ export class InstitutionService {
     if (existingInstitution) {
       throw new BadRequest('Ya existe una institución con ese nombre');
     }
-    await this.institutionRepository.update(institutionId, institutionDto);
+    const partial: Partial<Institution> = {};
+    if (institutionDto.name !== undefined) partial.name = institutionDto.name;
+    if (institutionDto.abbreviation !== undefined)
+      partial.abbreviation = institutionDto.abbreviation;
+    if (institutionDto.web !== undefined) partial.web = institutionDto.web;
+    await this.institutionRepository.update(institutionId, partial);
     this.logger.debug(`Institution #${institution.id} successfully updated`);
   }
 }

@@ -93,6 +93,22 @@ describe('Project update (e2e)', () => {
     });
   });
 
+  describe('when the project type is unsupported', () => {
+    it('should reject the update without changing the project', async () => {
+      const originalType = ownProject.type;
+      const res = await request(app.getHttpServer())
+        .put(`/projects/${ownProject.id}`)
+        .set('Cookie', accessTokenCookie)
+        .send({ type: 'bogus' });
+
+      expect(res.status).toBe(400);
+      const unchanged = await conn
+        .getRepository(Project)
+        .findOne({ where: { id: ownProject.id } });
+      expect(unchanged.type).toBe(originalType);
+    });
+  });
+
   describe('when another project already has the name', () => {
     it('should return BadRequest with the taken name message', async () => {
       const existing = await seedProject(1);

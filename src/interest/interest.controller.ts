@@ -36,7 +36,7 @@ export class InterestController {
   @UseGuards(IsAuthGuard)
   @ApiCookieAuth()
   @Post()
-  async create(@Body() interest: InterestCreateDto) {
+  async create(@Body(AppValidationPipe) interest: InterestCreateDto) {
     return this.interestService.create(interest);
   }
 }
