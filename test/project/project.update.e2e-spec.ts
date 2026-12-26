@@ -9,6 +9,7 @@ import {
   ProjectType,
 } from '../../src/project/project.entity';
 import { Enrollment } from '../../src/enrollment/enrollment.entity';
+import { resetThrottling } from '../utils/throttler.e2e';
 
 const takenNameMessage =
   'Ya existe un proyecto con el mismo nombre, por favor elige otro nombre';
@@ -54,6 +55,7 @@ describe('Project update (e2e)', () => {
   });
 
   afterEach(async () => {
+    await resetThrottling(app);
     // The e2e suites share one database: leave it as it was
     await conn.getRepository(Project).restore(1);
     // Skipped when beforeEach failed before creating it, so its error shows

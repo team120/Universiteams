@@ -9,6 +9,7 @@ import {
   RequestState,
 } from '../../src/enrollment/enrollment.entity';
 import { Project } from '../../src/project/project.entity';
+import { resetThrottling } from '../utils/throttler.e2e';
 
 type ProjectInList = { id: number; name: string; creationDate: string };
 
@@ -27,6 +28,10 @@ describe('Project list sorting and pagination (e2e)', () => {
 
     conn = app.get(DataSource);
     await conn.runMigrations();
+  });
+
+  afterEach(async () => {
+    await resetThrottling(app);
   });
 
   afterAll(async () => {

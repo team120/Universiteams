@@ -41,9 +41,12 @@ import {
   emailVerificationEmailJob,
   forgotPasswordEmailJob,
 } from '../email/email.processor';
+import { randomUUID } from 'crypto';
 
 @Injectable()
 export class AuthService {
+  private dummyPasswordHash?: Promise<string>;
+
   constructor(
     @InjectRepository(User)
     private readonly userRepo: Repository<User>,
@@ -67,10 +70,13 @@ export class AuthService {
       .catch((e: Error) => {
         throw new DbException(e.message, e.stack);
       });
-    if (!user) throw new Unauthorized('Usuario no encontrado');
+    if (!user) {
+      await argon2.verify(await this.getDummyPasswordHash(), loginDto.password);
+      throw new Unauthorized('Credenciales inválidas');
+    }
 
     const hashMatches = await argon2.verify(user.password, loginDto.password);
-    if (!hashMatches) throw new Unauthorized('Las contraseñas no coinciden');
+    if (!hashMatches) throw new Unauthorized('Credenciales inválidas');
 
     return this.tokenService.generateTokens(user);
   }
@@ -128,13 +134,26 @@ export class AuthService {
   }
 
   async forgotPassword(forgetPasswordDto: ForgetPasswordDto) {
-    const user = await this.checkEmail(forgetPasswordDto.email);
+    const user = await this.userRepo
+      .findOne({ where: { email: forgetPasswordDto.email } })
+      .catch((e: Error) => {
+        throw new DbException(e.message, e.stack);
+      });
+
+    if (!user) {
+      this.logger.debug('Password reset requested for an unknown account');
+      return;
+    }
 
     await this.emailQueue
       .add(forgotPasswordEmailJob, user)
       .catch((err: Error) => {
         this.logger.error(err, err.message);
       });
+  }
+
+  private getDummyPasswordHash() {
+    return (this.dummyPasswordHash ??= argon2.hash(randomUUID()));
   }
 
   async resetPassword(resetPasswordDto: ResetPasswordDto) {

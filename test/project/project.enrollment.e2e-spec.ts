@@ -11,6 +11,7 @@ import {
   RequestState,
 } from '../../src/enrollment/enrollment.entity';
 import { enrollmentInvitationEmailJob } from '../../src/email/email.processor';
+import { resetThrottling } from '../utils/throttler.e2e';
 
 // Seed data: project 1 is led by user 2 (user2@example.com) and has user 1 as
 // a member. User 8 has no enrollment in project 1.
@@ -69,6 +70,7 @@ describe('Project enrollments (e2e)', () => {
   });
 
   afterEach(async () => {
+    await resetThrottling(app);
     jest.restoreAllMocks();
     // A failed deletion test must not leave the project deleted for the next tests
     await conn.getRepository(Project).restore(projectId);

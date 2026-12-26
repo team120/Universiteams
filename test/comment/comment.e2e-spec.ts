@@ -12,6 +12,7 @@ import {
   ProjectRole,
   RequestState,
 } from '../../src/enrollment/enrollment.entity';
+import { resetThrottling } from '../utils/throttler.e2e';
 
 // Seed data: project 1 is led by user 2 and has user 1 as a member. Users 8
 // and 9 have no enrollment in project 1. User 16 hasn't verified its email.
@@ -137,6 +138,7 @@ describe('Post comments (e2e)', () => {
   });
 
   afterEach(async () => {
+    await resetThrottling(app);
     await conn.getRepository(Project).restore(projectId);
     await conn.getRepository(User).restore(outsiderId);
     // Keep only the seeded comments and posts

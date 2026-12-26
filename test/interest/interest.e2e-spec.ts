@@ -4,6 +4,7 @@ import { InterestE2EModule } from './interest.e2e.module';
 import * as cookieParser from 'cookie-parser';
 import * as request from 'supertest';
 import { DataSource } from 'typeorm';
+import { resetThrottling } from '../utils/throttler.e2e';
 
 describe('Interest Actions (e2e)', () => {
   let app: INestApplication;
@@ -19,6 +20,10 @@ describe('Interest Actions (e2e)', () => {
 
     conn = app.get(DataSource);
     await conn.runMigrations();
+  });
+
+  afterEach(async () => {
+    await resetThrottling(app);
   });
 
   afterAll(async () => {

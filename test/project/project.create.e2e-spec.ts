@@ -8,6 +8,7 @@ import {
   ProjectLanguage,
   ProjectType,
 } from '../../src/project/project.entity';
+import { resetThrottling } from '../utils/throttler.e2e';
 
 const takenNameMessage =
   'Ya existe un proyecto con el mismo nombre, por favor elige otro nombre';
@@ -44,6 +45,7 @@ describe('Project creation (e2e)', () => {
   });
 
   afterEach(async () => {
+    await resetThrottling(app);
     // The e2e suites share one database: don't leave a seed project deleted
     await conn.getRepository(Project).restore(1);
   });

@@ -11,8 +11,12 @@ import { TokenExpirationTimes } from '../utils/token-expiration/token-expiration
 import { RevokedSession } from './revoked-session.entity';
 import { VerificationMessagesService } from '../email/verification-messages.service';
 import { EntityMapperService } from '../utils/serialization/entity-mapper.service';
-import { emailQueueProcessor } from '../email/email.processor';
+import {
+  emailQueueProcessor,
+  forgotPasswordEmailJob,
+} from '../email/email.processor';
 import { Unauthorized } from '../utils/exceptions/exceptions';
+import * as argon2 from 'argon2';
 
 describe('Auth service', () => {
   let service: AuthService;
@@ -28,9 +32,12 @@ describe('Auth service', () => {
   const verificationMessagesService = {
     checkVerificationEmailToken: jest.fn(),
   };
+  const emailQueue = { add: jest.fn() };
+  const logger = { setContext: jest.fn(), debug: jest.fn() };
 
   beforeEach(async () => {
     jest.resetAllMocks();
+    emailQueue.add.mockResolvedValue(undefined);
     const moduleFixture = await Test.createTestingModule({
       providers: [
         AuthService,
@@ -46,7 +53,7 @@ describe('Auth service', () => {
             refreshToken: { value: 7, dimension: 'days' },
           }),
         },
-        { provide: getQueueToken(emailQueueProcessor), useValue: {} },
+        { provide: getQueueToken(emailQueueProcessor), useValue: emailQueue },
         { provide: ConfigService, useValue: {} },
         {
           provide: VerificationMessagesService,
@@ -54,7 +61,7 @@ describe('Auth service', () => {
         },
         {
           provide: PinoLogger,
-          useValue: { setContext: jest.fn(), debug: jest.fn() },
+          useValue: logger,
         },
         {
           provide: EntityMapperService,
@@ -64,6 +71,51 @@ describe('Auth service', () => {
     }).compile();
 
     service = moduleFixture.get(AuthService);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  describe('login', () => {
+    it('should verify a dummy hash when the email is unknown', async () => {
+      userRepo.findOne.mockResolvedValue(null);
+      jest.spyOn(argon2, 'hash').mockResolvedValue('dummy-hash');
+      const verify = jest.spyOn(argon2, 'verify').mockResolvedValue(false);
+
+      await expect(
+        service.login({
+          email: 'unknown@example.com',
+          password: 'Password_1',
+        }),
+      ).rejects.toBeInstanceOf(Unauthorized);
+
+      expect(verify).toHaveBeenCalledWith('dummy-hash', 'Password_1');
+    });
+  });
+
+  describe('forgotPassword', () => {
+    it('should return without queueing an email when the email is unknown', async () => {
+      userRepo.findOne.mockResolvedValue(null);
+
+      await expect(
+        service.forgotPassword({ email: 'unknown@example.com' }),
+      ).resolves.toBeUndefined();
+
+      expect(emailQueue.add).not.toHaveBeenCalled();
+      expect(logger.debug).toHaveBeenCalledWith(
+        'Password reset requested for an unknown account',
+      );
+    });
+
+    it('should queue an email when the email is known', async () => {
+      const user = { id: 1, email: 'user1@example.com' };
+      userRepo.findOne.mockResolvedValue(user);
+
+      await service.forgotPassword({ email: user.email });
+
+      expect(emailQueue.add).toHaveBeenCalledWith(forgotPasswordEmailJob, user);
+    });
   });
 
   describe('verifyEmail', () => {
