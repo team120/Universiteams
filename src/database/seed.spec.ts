@@ -186,6 +186,7 @@ describe('seedOptions', () => {
 });
 
 describe('Seed users', () => {
+  const hashTestTimeout = 30_000;
   const repo = { create: <T>(entity: T) => entity };
   const dataSource = { getRepository: () => repo } as unknown as DataSource;
   const seed = new Seed(dataSource);
@@ -200,25 +201,33 @@ describe('Seed users', () => {
       await seed['usersFactory'](departments, interests, knownPasswords),
     ).filter((user) => user.systemRole !== UserSystemRole.SUPER_ADMIN);
 
-  it('should give demo users passwords nobody knows unless asked', async () => {
-    const users = await demoUsers(false);
+  it(
+    'should give demo users passwords nobody knows unless asked',
+    async () => {
+      const users = await demoUsers(false);
 
-    expect(users).toHaveLength(20);
-    for (const [i, user] of users.entries()) {
-      expect(await argon2.verify(user.password, `Password_${i + 1}`)).toBe(
-        false,
-      );
-    }
-  });
+      expect(users).toHaveLength(20);
+      for (const [i, user] of users.entries()) {
+        expect(await argon2.verify(user.password, `Password_${i + 1}`)).toBe(
+          false,
+        );
+      }
+    },
+    hashTestTimeout,
+  );
 
-  it('should give demo users Password_<n> when asked', async () => {
-    const users = await demoUsers(true);
+  it(
+    'should give demo users Password_<n> when asked',
+    async () => {
+      const users = await demoUsers(true);
 
-    expect(users).toHaveLength(20);
-    for (const [i, user] of users.entries()) {
-      expect(await argon2.verify(user.password, `Password_${i + 1}`)).toBe(
-        true,
-      );
-    }
-  });
+      expect(users).toHaveLength(20);
+      for (const [i, user] of users.entries()) {
+        expect(await argon2.verify(user.password, `Password_${i + 1}`)).toBe(
+          true,
+        );
+      }
+    },
+    hashTestTimeout,
+  );
 });

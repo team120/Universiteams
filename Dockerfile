@@ -25,9 +25,8 @@ RUN npm run build
 # Production dependencies only. argon2 is native, so they install on the same base image
 # that prod runs.
 # --omit=optional too: typeorm lists ts-node as an optional peer, so the lockfile marks
-# ts-node and TypeScript devOptional, and --omit=dev alone keeps them. The optional
-# packages it also drops aren't used: ioredis 5 (typeorm's optional peer; bull has its own
-# ioredis 4) and msgpackr-extract (a native speed-up msgpackr falls back from).
+# ts-node and TypeScript devOptional, and --omit=dev alone keeps them. This also drops
+# msgpackr-extract, an optional native speed-up that msgpackr can run without.
 FROM node:24-alpine AS prod-deps
 RUN mkdir -p /home/node/app/node_modules && chown -R node:node /home/node/app
 WORKDIR /home/node/app
