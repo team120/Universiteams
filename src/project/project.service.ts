@@ -1347,10 +1347,8 @@ export class ProjectService {
         'Solo el líder del proyecto puede gestionar a otros administradores',
       );
     }
-    if (newRole === ProjectRole.Leader && callerRole !== ProjectRole.Leader) {
-      throw new Forbidden(
-        'Solo el líder del proyecto puede otorgar el rol de líder',
-      );
+    if (newRole === ProjectRole.Leader) {
+      throw new Forbidden('No se puede otorgar el rol de líder del proyecto');
     }
   }
 

@@ -694,6 +694,29 @@ describe('ProjectService', () => {
       );
     });
 
+    it('should forbid the Leader from granting Leader to a Member', async () => {
+      const leader = { id: 2 } as never;
+      adminQueryBuilderMock.getOne.mockResolvedValue({
+        id: 99,
+        role: ProjectRole.Leader,
+      });
+      managerMock.findOne.mockImplementation(async (entity: unknown) =>
+        entity === User
+          ? { id: 8 }
+          : {
+              id: 10,
+              role: ProjectRole.Member,
+              requestState: RequestState.Accepted,
+              senderId: null,
+            },
+      );
+
+      await expect(
+        service.changeUserRole(1, 8, leader, { role: ProjectRole.Leader }),
+      ).rejects.toBeInstanceOf(Forbidden);
+      expect(managerMock.update).not.toHaveBeenCalled();
+    });
+
     it.each([
       [
         'approve a request',

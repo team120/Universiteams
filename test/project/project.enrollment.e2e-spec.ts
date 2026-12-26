@@ -675,6 +675,22 @@ describe('Project enrollments (e2e)', () => {
       });
     });
 
+    it('should not let the Leader grant Leader to a Member', async () => {
+      await insertAcceptedEnrollment(otherOutsiderId, ProjectRole.Member);
+
+      const res = await changeRole(
+        await login(leader),
+        otherOutsiderId,
+        ProjectRole.Leader,
+      );
+
+      expect(res.status).toBe(403);
+      expect(await enrollmentFor(otherOutsiderId)).toMatchObject({
+        role: ProjectRole.Member,
+        requestState: RequestState.Accepted,
+      });
+    });
+
     it('should not let the Leader change their own role', async () => {
       const res = await changeRole(
         await login(leader),
