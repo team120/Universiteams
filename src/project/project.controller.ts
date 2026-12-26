@@ -334,7 +334,7 @@ export class ProjectController {
     @Req() request: RequestWithUser,
     @Param('id', ParseIntPipe) id: number,
     @Param('userId', ParseIntPipe) userId: number,
-    @Body() enrollRequestAdminDto: EnrollmentChangeRole,
+    @Body(AppValidationPipe) enrollRequestAdminDto: EnrollmentChangeRole,
   ) {
     await this.projectService.changeUserRole(
       id,
