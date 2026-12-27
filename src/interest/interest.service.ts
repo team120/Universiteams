@@ -30,7 +30,7 @@ export class InterestService {
       .find({
         take: findOptions.limit,
         skip: findOptions.offset,
-        relations: ['projects', 'users'],
+        relations: { projects: true, users: true },
       })
       .catch((err: Error) => {
         throw new DbException(err.message, err.stack);

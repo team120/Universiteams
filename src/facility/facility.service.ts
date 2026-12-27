@@ -54,7 +54,7 @@ export class FacilityService {
     this.logger.debug('Find facility by id');
     const facility = await this.facilityRepository
       .findOne({
-        relations: ['institution', 'researchDepartments'],
+        relations: { institution: true, researchDepartments: true },
         where: { id: facilityId },
       })
       .catch((err: Error) => {
@@ -70,7 +70,7 @@ export class FacilityService {
     this.logger.debug('Create a new facility');
     const institution = await this.institutionRepository.findOne({
       where: { id: createDto.institutionId },
-      select: ['id'],
+      select: { id: true },
     });
     if (!institution) throw new NotFound('Instución no encontrada');
     const facility = {

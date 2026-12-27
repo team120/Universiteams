@@ -75,14 +75,14 @@ export const projectNotFoundError = new NotFound(
 const userNotFoundError = new NotFound('Usuario no encontrado');
 
 // What admins see of a user who requested to enroll or was invited
-const enrolledUserRelations = [
-  'user',
-  'user.interests',
-  'user.userAffiliations',
-  'user.userAffiliations.researchDepartment',
-  'user.userAffiliations.researchDepartment.facility',
-  'user.userAffiliations.researchDepartment.facility.institution',
-];
+const enrolledUserRelations = {
+  user: {
+    interests: true,
+    userAffiliations: {
+      researchDepartment: { facility: { institution: true } },
+    },
+  },
+};
 
 // project.name is the only unique column of the project table
 const projectNameTakenMessage =
@@ -229,7 +229,7 @@ export class ProjectService {
       const userId = currentUser.id;
       const user: User = await queryRunner.manager.getRepository(User).findOne({
         where: { id: userId },
-        select: ['id'],
+        select: { id: true },
       });
       if (!user) throw new NotFound(`Usuario no encontrado`);
 
@@ -255,7 +255,7 @@ export class ProjectService {
             .getRepository(ResearchDepartment)
             .findOne({
               where: { id: departmentId },
-              select: ['id'],
+              select: { id: true },
             });
           if (!departmentExists)
             throw new NotFound(`Departamento #${departmentId} no encontrado`);
@@ -269,7 +269,7 @@ export class ProjectService {
             .getRepository(Interest)
             .findOne({
               where: { id: interestId },
-              select: ['id'],
+              select: { id: true },
             });
           if (!interestExists)
             throw new NotFound(`Interés #${interestId} no encontrado`);
@@ -415,7 +415,7 @@ export class ProjectService {
       for (const departmentId of updateDto.researchDepartmentsIds) {
         const departmentExists = await this.departmentRepository.findOne({
           where: { id: departmentId },
-          select: ['id'],
+          select: { id: true },
         });
         if (!departmentExists)
           throw new NotFound(`Departamento #${departmentId} no encontrado`);
@@ -428,7 +428,7 @@ export class ProjectService {
       for (const interestId of updateDto.interestsIds) {
         const interestExists = await this.interestRepository.findOne({
           where: { id: interestId },
-          select: ['id'],
+          select: { id: true },
         });
         if (!interestExists)
           throw new NotFound(`Interés #${interestId} no encontrado`);
@@ -572,7 +572,7 @@ export class ProjectService {
     try {
       const project = await queryRunner.manager.findOne(Project, {
         where: { id: projectId },
-        select: ['id', 'name', 'requestEnrollmentCount'],
+        select: { id: true, name: true, requestEnrollmentCount: true },
       });
       if (!project) throw projectNotFoundError;
 
@@ -642,7 +642,7 @@ export class ProjectService {
   ) {
     const project = await this.projectRepository.findOne({
       where: { id: projectId },
-      select: ['id'],
+      select: { id: true },
     });
     if (!project) throw projectNotFoundError;
 
@@ -696,7 +696,7 @@ export class ProjectService {
   async cancelEnrollRequest(projectId: number, user: CurrentUserWithoutTokens) {
     const project = await this.projectRepository.findOne({
       where: { id: projectId },
-      select: ['id'],
+      select: { id: true },
     });
     if (!project) throw projectNotFoundError;
 
@@ -746,7 +746,7 @@ export class ProjectService {
   ): Promise<void> {
     const project = await this.projectRepository.findOne({
       where: { id: projectId },
-      select: ['id'],
+      select: { id: true },
     });
     if (!project) throw projectNotFoundError;
 
@@ -788,7 +788,7 @@ export class ProjectService {
 
     const project = await this.projectRepository.findOne({
       where: { id: projectId },
-      select: ['id', 'requestEnrollmentCount'],
+      select: { id: true, requestEnrollmentCount: true },
     });
 
     if (!project) {
@@ -840,7 +840,7 @@ export class ProjectService {
 
     const project = await this.projectRepository.findOne({
       where: { id: projectId },
-      select: ['id'],
+      select: { id: true },
     });
 
     if (!project) throw projectNotFoundError;
@@ -860,7 +860,7 @@ export class ProjectService {
         requestState: In([RequestState.Pending, RequestState.Declined]),
         senderId: Not(IsNull()),
       },
-      relations: [...enrolledUserRelations, 'sender'],
+      relations: { ...enrolledUserRelations, sender: true },
       order: { id: 'ASC' },
     });
     this.logger.debug(
@@ -882,7 +882,7 @@ export class ProjectService {
   ) {
     const project = await this.projectRepository.findOne({
       where: { id: projectId },
-      select: ['id'],
+      select: { id: true },
     });
     if (!project) throw projectNotFoundError;
 
@@ -923,7 +923,7 @@ export class ProjectService {
   ) {
     const project = await this.projectRepository.findOne({
       where: { id: projectId },
-      select: ['id'],
+      select: { id: true },
     });
     if (!project) throw projectNotFoundError;
 
@@ -989,7 +989,7 @@ export class ProjectService {
   ) {
     const project = await this.projectRepository.findOne({
       where: { id: projectId },
-      select: ['id', 'name'],
+      select: { id: true, name: true },
     });
     if (!project) throw projectNotFoundError;
 
@@ -1005,7 +1005,7 @@ export class ProjectService {
         // Runs requests and invitations for this user one at a time
         const user = await manager.findOne(User, {
           where: { id: userId },
-          select: ['id', 'email', 'firstName', 'lastName'],
+          select: { id: true, email: true, firstName: true, lastName: true },
           lock: { mode: 'pessimistic_write' },
         });
         if (!user) throw userNotFoundError;
@@ -1062,7 +1062,7 @@ export class ProjectService {
   ) {
     const project = await this.projectRepository.findOne({
       where: { id: projectId },
-      select: ['id'],
+      select: { id: true },
     });
     if (!project) throw projectNotFoundError;
 
@@ -1107,7 +1107,7 @@ export class ProjectService {
   ) {
     const project = await this.projectRepository.findOne({
       where: { id: projectId },
-      select: ['id'],
+      select: { id: true },
     });
     if (!project) throw projectNotFoundError;
 
@@ -1156,7 +1156,7 @@ export class ProjectService {
   ) {
     const project = await this.projectRepository.findOne({
       where: { id: projectId },
-      select: ['id'],
+      select: { id: true },
     });
     if (!project) throw projectNotFoundError;
 
@@ -1206,7 +1206,7 @@ export class ProjectService {
   ) {
     const project = await this.projectRepository.findOne({
       where: { id: projectId },
-      select: ['id'],
+      select: { id: true },
     });
     if (!project) throw projectNotFoundError;
 
@@ -1254,7 +1254,7 @@ export class ProjectService {
   ) {
     const project = await this.projectRepository.findOne({
       where: { id: projectId },
-      select: ['id'],
+      select: { id: true },
     });
     if (!project) throw projectNotFoundError;
 
@@ -1321,7 +1321,7 @@ export class ProjectService {
         project: { id: projectId },
         user: { id: userId },
       },
-      select: ['id', 'role', 'requestState'],
+      select: { id: true, role: true, requestState: true },
     });
     if (!userEnrollment)
       throw new NotFound(
@@ -1344,7 +1344,7 @@ export class ProjectService {
         project: { id: projectId },
         user: { id: userId },
       },
-      select: ['id', 'requestState', 'senderId'],
+      select: { id: true, requestState: true, senderId: true },
     });
   }
 
@@ -1381,7 +1381,7 @@ export class ProjectService {
   private async lockUser(manager: EntityManager, userId: number) {
     await manager.findOne(User, {
       where: { id: userId },
-      select: ['id'],
+      select: { id: true },
       lock: { mode: 'pessimistic_write' },
     });
   }

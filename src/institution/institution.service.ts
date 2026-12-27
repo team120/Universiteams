@@ -55,7 +55,7 @@ export class InstitutionService {
     this.logger.debug('Find institution by id');
     const institution = await this.institutionRepository
       .findOne({
-        relations: ['facilities'],
+        relations: { facilities: true },
         where: { id: institutionId },
       })
       .catch((err: Error) => {
