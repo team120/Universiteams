@@ -20,7 +20,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Decides whether the app jobs and ansible-lint run. The ci-scripts job tests it.
+  # Decides whether the app jobs, boot and ansible-lint run. The ci-scripts job tests it.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -137,6 +137,52 @@ jobs:
           mapfile -t suites < suites.txt
           docker compose -p ci -f docker-compose.ci.yml run --rm test \
             npm run test:e2e -- --runTestsByPath "${suites[@]}"
+
+  # Starts the whole API, as the deploy does: the release image, on the production host's
+  # architecture, from docker-compose.prod.yml, with its migrations on an empty database. The
+  # tests run on `base` with test modules, so a crash on start can pass them. It also runs on
+  # Ansible changes, which include docker-compose.prod.yml. The image is built here, not the
+  # one CD publishes. Only main's CD cache is read, so a PR that changes the dependencies
+  # installs them again.
+  boot:
+    needs: changes
+    if: needs.changes.outputs.app != 'false' || needs.changes.outputs.ansible != 'false'
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 15
+    env:
+      # A tag that's never published: if the build didn't load the image, Compose would fail to
+      # pull it instead of testing the last release.
+      TAG: boot
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+      - name: Build the prod image
+        uses: docker/bake-action@v7
+        with:
+          source: .
+          targets: prod-local
+          set: |
+            prod-local.cache-from=type=gha,scope=prod-linux-arm64
+      # The deploy's script, with throwaway values.
+      - name: Create docker.prod.env
+        env:
+          POSTGRES_USER: universiteams
+          POSTGRES_PASSWORD: boot_password
+          ACCESS_TOKEN_SECRET: access_token_boot_secret
+          REFRESH_TOKEN_SECRET: refresh_token_boot_secret
+          EMAIL_VERIFICATION_LINK_SECRET: verification_link_boot_secret
+          FORGET_PASSWORD_VERIFICATION_LINK_SECRET: forget_password_boot_secret
+          SENDGRID_API_KEY: SG.example
+          SENDINBLUE_API_KEY: example
+          SUPER_ADMIN_EMAIL: admin@example.com
+          SUPER_ADMIN_PASSWORD: admin_boot_password
+        run: ./create-env-file.sh ENV=prod
+      - name: Start the API and wait until it's ready
+        run: |
+          export API_TAG="$TAG" DATA_DIR="$RUNNER_TEMP/data"
+          mkdir -p "$DATA_DIR/postgres"
+          .github/scripts/boot-check.sh
 
   lint-and-format:
     needs: changes
@@ -276,6 +322,7 @@ jobs:
       - test-image
       - unit
       - e2e
+      - boot
       - lint-and-format
       - terraform
       - alloy
