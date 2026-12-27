@@ -149,7 +149,7 @@ class CheckPromqlTest(unittest.TestCase):
     def test_rejects_a_metric_alloy_drops(self):
         self.assertEqual(
             dashboards.check_promql('node_network_receive_bytes_total{env="$env"}', KEPT),
-            ["node_network_receive_bytes_total isn't in alloy/config.alloy's keep-list"],
+            ["node_network_receive_bytes_total isn't in alloy/config.alloy's keep-list or SYNTHETIC_METRICS"],
         )
 
     def test_rejects_a_kept_metric_without_braces(self):
@@ -198,6 +198,16 @@ class KeptMetricsTest(unittest.TestCase):
                 self.assertTrue(kept.fullmatch(metric))
         # Dropped: node netdev sees only Alloy's network namespace (alloy/config.alloy).
         self.assertFalse(kept.fullmatch("node_network_receive_bytes_total"))
+
+    def test_the_outside_checks_metrics_are_sent_too_but_not_by_alloy(self):
+        self.assertFalse(dashboards.kept_metrics().fullmatch("probe_success"))
+        sent = dashboards.sent_metrics()
+        for metric in ("up", "node_load15", "probe_success", "probe_ssl_earliest_cert_expiry"):
+            with self.subTest(metric=metric):
+                self.assertTrue(sent.fullmatch(metric))
+        for metric in ("node_network_receive_bytes_total", "probe_success_total", "probe"):
+            with self.subTest(metric=metric):
+                self.assertFalse(sent.fullmatch(metric))
 
 
 ALERT = {
@@ -276,7 +286,7 @@ class CheckAlertsTest(unittest.TestCase):
         # Alloy drops the metric, so the alert would have no data, which is OK: it'd never fire.
         self.assertEqual(
             self.problems(expr='max(pg_stat_bgwriter_buffers_backend_total{env="$env"}) > 0'),
-            ["postgres-down: pg_stat_bgwriter_buffers_backend_total isn't in alloy/config.alloy's keep-list"],
+            ["postgres-down: pg_stat_bgwriter_buffers_backend_total isn't in alloy/config.alloy's keep-list or SYNTHETIC_METRICS"],
         )
         self.assertEqual(
             self.problems(expr='max(pg_up{job="integrations/postgres"}) < 1'),
