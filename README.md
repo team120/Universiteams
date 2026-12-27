@@ -328,7 +328,7 @@ The **Universiteams CI** workflow (`.github/workflows/ci.yml`) runs on every PR 
 - `lint-and-format`: runs `npm run typecheck`, `npm run lint:check` and `npm run format:check` directly on the runner. The local Make targets run the same scripts in Docker.
 - `terraform`: checks both Terraform root modules, `terraform/` and `terraform/grafana/`.
 - `alloy`: checks `alloy/config.alloy`, and that the Grafana dashboards and alerts in `terraform/grafana/` query only metrics Alloy sends.
-- `ansible-lint`: lints and tests `ansible/` when a PR or push changes that directory or `.github/workflows/ci.yml`. It also runs if CI can't determine what changed. It skips on manual dispatch. Galaxy collections are cached by the pinned requirements, and installs retry on cache misses.
+- `ansible-lint`: lints and tests `ansible/` when a PR or push changes that directory, `.github/workflows/ci.yml`, or the deployment inputs covered by the playbook tests (`.github/workflows/cd.yml` and `docker-compose.prod.yml`). It also runs if CI can't determine what changed. It skips on manual dispatch. Galaxy collections are cached by the pinned requirements, and installs retry on cache misses.
 
 `test-image`, `unit`, `e2e` and `lint-and-format` are the app jobs. On a PR, they're skipped when every changed file is one of these, and isn't a `.ts` or `.js` file:
 

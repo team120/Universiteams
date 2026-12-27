@@ -136,6 +136,8 @@ class ChangesTest(unittest.TestCase):
             (["ansible/requirements.yml"], "app=false"),
             (["src/main.ts", "ansible/host.yml"], "app=true"),
             ([".github/workflows/ci.yml"], "app=true"),
+            ([".github/workflows/cd.yml"], "app=true"),
+            (["docker-compose.prod.yml"], "app=false"),
             (["docs/moved.cfg", "ansible/ansible.cfg"], "app=false"),
         ):
             with self.subTest(files=files):
@@ -144,7 +146,7 @@ class ChangesTest(unittest.TestCase):
     def test_pr_without_ansible_or_ci_changes_skips_ansible(self):
         self.assertEqual(self.job_outputs(["src/main.ts"]), ["app=true", "ansible=false"])
         self.assertEqual(
-            self.job_outputs([".github/workflows/cd.yml"]), ["app=true", "ansible=false"]
+            self.job_outputs([".github/workflows/release.yml"]), ["app=true", "ansible=false"]
         )
 
     def test_unknown_pr_changes_run_ansible(self):
@@ -181,6 +183,18 @@ class ChangesTest(unittest.TestCase):
 
     def test_manual_dispatch_has_no_change_set_and_skips_ansible(self):
         self.assertEqual(self.job_outputs(event="workflow_dispatch"), ["app=true", "ansible=false"])
+
+    def test_push_selects_ansible_for_deployment_inputs(self):
+        self.git("init", "--quiet")
+        before = self.commit_file("README.md")
+        for file in (".github/workflows/cd.yml", "docker-compose.prod.yml"):
+            with self.subTest(file=file):
+                after = self.commit_file(file)
+                self.assertEqual(
+                    self.job_outputs(event="push", before=before, after=after),
+                    ["app=true", "ansible=true"],
+                )
+                before = after
 
 
 if __name__ == "__main__":

@@ -2,8 +2,8 @@
 # Prints app and ansible booleans for CI's app and Ansible jobs.
 #
 # App jobs are skipped only on a PR whose every file is on the infra/docs list below.
-# Ansible checks run when ansible/ or the CI workflow changes. If the change list can't
-# be determined on a PR or push, run the checks to avoid missing relevant changes.
+# Ansible checks run when ansible/, its deployment inputs or the CI workflow change.
+# If the change list can't be determined on a PR or push, run both sets of checks.
 #
 # Env: EVENT_NAME, and on a pull_request GITHUB_REPOSITORY, PR_NUMBER and HEAD_SHA (the
 # commit being tested). Calls `gh api`, so GH_TOKEN needs pull-requests: read.
@@ -21,7 +21,8 @@ run_all() {
 
 case "${EVENT_NAME:-}" in
   push)
-    if files=$(git diff --no-renames --name-only "$BEFORE_SHA" "$GITHUB_SHA" -- ansible/ .github/workflows/ci.yml); then
+    if files=$(git diff --no-renames --name-only "$BEFORE_SHA" "$GITHUB_SHA" -- \
+      ansible/ .github/workflows/ci.yml .github/workflows/cd.yml docker-compose.prod.yml); then
       echo "app=true"
       if [[ -n "$files" ]]; then
         echo "ansible=true"
@@ -67,7 +68,9 @@ app=false
 ansible=false
 while IFS= read -r file; do
   case "$file" in
-    ansible/* | .github/workflows/ci.yml) ansible=true ;;
+    ansible/* | .github/workflows/ci.yml | .github/workflows/cd.yml | docker-compose.prod.yml)
+      ansible=true
+      ;;
   esac
   [[ "$app" == true ]] && continue
   case "$file" in
