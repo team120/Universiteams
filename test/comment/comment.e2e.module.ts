@@ -9,6 +9,7 @@ import { TokenExpirationTimes } from '../../src/utils/token-expiration/token-exp
 import { commonImportsArray } from '../utils/common-imports.e2e';
 import { CurrentDateE2EMock } from '../utils/current-date.e2e-mock';
 import { TokenExpirationTimesFake } from '../utils/token-expiration-times.fake';
+import { routeConflictPolicy } from '../../src/utils/route-conflict.options';
 
 export const createCommentTestingApp = async () => {
   const tokenExpirationTimesTesting = new TokenExpirationTimesFake({
@@ -35,7 +36,7 @@ export const createCommentTestingApp = async () => {
     .compile();
 
   return {
-    app: moduleFixture.createNestApplication(),
+    app: moduleFixture.createNestApplication({ routeConflictPolicy }),
     tokenExpirationTimesTesting: tokenExpirationTimesTesting,
   };
 };

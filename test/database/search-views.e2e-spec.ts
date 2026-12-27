@@ -2,6 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { DataSource } from 'typeorm';
 import { commonImportsArray } from '../utils/common-imports.e2e';
+import { routeConflictPolicy } from '../../src/utils/route-conflict.options';
 
 // Postgres 17+ creates and refreshes materialized views with the search_path set to
 // pg_catalog, pg_temp, so a name without its schema in a view's runtime queries fails
@@ -15,7 +16,7 @@ describe('Search materialized views (e2e)', () => {
       imports: [...commonImportsArray],
     }).compile();
 
-    app = moduleFixture.createNestApplication();
+    app = moduleFixture.createNestApplication({ routeConflictPolicy });
     await app.init();
 
     conn = app.get(DataSource);

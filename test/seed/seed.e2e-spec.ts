@@ -13,6 +13,7 @@ import {
 } from '../../src/enrollment/enrollment.entity';
 import { Favorite } from '../../src/favorite/favorite.entity';
 import { User } from '../../src/user/user.entity';
+import { routeConflictPolicy } from '../../src/utils/route-conflict.options';
 
 describe('seed removeSeedDbData e2e', () => {
   let app: INestApplication;
@@ -22,7 +23,7 @@ describe('seed removeSeedDbData e2e', () => {
       imports: [...commonImportsArray],
     }).compile();
 
-    app = moduleFixture.createNestApplication();
+    app = moduleFixture.createNestApplication({ routeConflictPolicy });
     await app.init();
 
     conn = app.get(DataSource);
