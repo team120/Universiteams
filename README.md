@@ -39,6 +39,8 @@ $ choco install make
 
 ### NPM
 
+For npm commands outside Docker, use Node.js 24 (`nvm use`).
+
 > Just if you happen to use VSCode linter and formatter extensions
 > Alternatively, using VSCode remote docker container extension might provide the same experience
 
@@ -85,6 +87,8 @@ Two health routes follow the Kubernetes convention. Neither needs a session, and
 
 `/readyz` doesn't gate traffic, because there's one replica. Traefik stops routing to an unhealthy container, so a healthcheck on `/readyz` would turn a Redis outage into a full outage. Redis is needed for email jobs and routes that depend on queueing them, such as registration.
 
+At startup the API checks its routes for conflicts (`src/utils/route-conflict.options.ts`). Two handlers on the same method and path stop it from starting. Routes that can match the same request, such as `GET /projects/softDeleted` and `GET /projects/:id`, only log a warning, since the first one registered answers. `test/routes.e2e-spec.ts` lists the expected warnings.
+
 Login and registration start a session and set two `HttpOnly` cookies: `accessToken` (15 minutes) and `refreshToken` (7 days). When the access token has expired or its cookie is gone, `GET /auth/me` and authenticated routes renew the session with a valid refresh token and send fresh cookies. The refresh token carries a session id (`jti`) that renewals and email verification keep.
 
 Logging out clears both cookies with the same `HttpOnly`, `SameSite` and `Secure` attributes. With a valid refresh token that has a session id, logout also records that id in `revoked_session` for the length of a refresh token, without invalidating other sessions or email verification and password reset links. Logging out with a valid legacy refresh token without a session id, or resetting the password, invalidates all the user's refresh tokens and existing links. Neither operation revokes already-issued access tokens. A legacy refresh token stays valid for its remaining days after renewal into a session token. If the user was deleted while their access token is still valid, `GET /auth/profile`, `PUT /auth/profile` and `POST /auth/verify-email` answer `401` (`No autorizado`).
@@ -100,6 +104,8 @@ Each project in `GET /projects` carries a `summary` instead of the full `descrip
 #### DB Admin
 
 [db.localhost](http://db.localhost) (pgAdmin; the dev login is set in `docker-compose.dev.yml`)
+
+The dev and test stacks bind published ports to `127.0.0.1` only: the dev Traefik entrypoint/dashboard use 80/8080, and the inspector uses 9229 in dev or 9228 in tests. `.github/scripts/tests/test_compose_ports.py` enforces this.
 
 ### Teardown
 
@@ -135,7 +141,7 @@ $ make dev
 | Target | Builds |
 | :----- | :----- |
 | `prod` (default) | Release image for `linux/amd64` and `linux/arm64` (the production host is arm64) |
-| `prod-local` | Release image for this machine's platform, loaded into Docker |
+| `prod-local` | Release image for this machine's platform, loaded into Docker (CI starts it) |
 | `base` | Test image, the Dockerfile's `base` stage (CI tags and runs it) |
 
 The release image holds the built app and the production dependencies only, without optional ones. Both installs, every dependency for `base` and the production ones for `prod`, use a copy of `package.json` and `package-lock.json` whose `version` is set to 0.0.0. A release changes only `version` in those two files, so CI's builds of the release PR and of `main` after it, and local builds, don't run the installs again.
@@ -153,16 +159,16 @@ $ docker buildx create --name universiteams --driver docker-container --use --bo
 
 `make image-push` needs `docker login ghcr.io` with a GitHub token that has the `write:packages` scope.
 
-Releases don't need a local push. The CD workflow builds each image once, on `main`, and releases that same image ([ADR-0002](docs/adr/0002-build-once-promote.md)). It authenticates with the workflow's own `GITHUB_TOKEN`.
+Releases don't need a local push. The CD workflow builds each image once and deploys by its recorded digest ([ADR-0002](docs/adr/0002-build-once-promote.md)). It authenticates with the workflow's own `GITHUB_TOKEN`.
 
-- **Every push to `main`** builds its head commit for each platform on a native GitHub runner and pushes `ghcr.io/team120/universiteams-api:sha-<commit>`. It also keeps the build cache, under `main`, for the next build.
-- **A release tag on a commit on `main`** builds nothing. It waits until that commit's `CI passed` check succeeds and its `sha-<commit>` image exists, then adds the version's tags to that same image:
-  - `v1.9.0`: `1.9.0` and `latest`, then deploys;
-  - `v1.9.0-rc.1` (a prerelease): `1.9.0-rc.1` only, and doesn't deploy.
-- **A release tag on a commit that isn't on `main`** builds that commit and pushes the same tags plus `sha-<commit>`, reading `main`'s cache without writing its own. A stable one then deploys without the promotion check above.
-- **A manual run without a version** does what a push of its ref does. On any other ref, such as a branch, it pushes only the sha tag and doesn't deploy. With a version, it's a rollback, and only on a release tag (see [Deploying](#deploying)).
+- **Every push to `main`** builds its head commit for each platform on a native GitHub runner, pushes a short-SHA tag for traceability and records the image digest in that run's `image-digest` artifact. It also keeps the build cache, under `main`, for the next build. The mutable tag is not used to authorize promotion or deployment.
+- **A release tag on a commit on `main`** builds nothing. It waits until that commit's `CI passed` check succeeds and main's CD push run has recorded its digest, then adds the version's tags to that image:
+  - `v1.9.0`: `1.9.0` and `latest`, then deploys the recorded digest;
+  - `v1.9.0-rc.1` (a prerelease): `1.9.0-rc.1` only, records the promoted digest, and doesn't deploy.
+- **A release tag on a commit that isn't on `main`** builds that commit and publishes its version tags, reading `main`'s cache without writing its own. It records the digest in the tag run; a stable one then deploys that digest without the promotion check above.
+- **A manual run without a version** does what a push of its ref does on `main` or a release tag. Other refs, including branches, are refused and cannot build or publish. With a version, a run on a release tag can roll back using the digest recorded by that version's successful release run (see [Deploying](#deploying)).
 
-**Old images are deleted weekly.** The **Universiteams GHCR cleanup** workflow deletes images tagged only `sha-<commit>` once they're 30 days old, with their platform images, attestations and signatures, and the untagged one-platform indexes each build leaves behind. It keeps every image tagged with a version or `latest`, whatever its age, so every release can still be rolled back to. Until the repository variable `GHCR_CLEANUP_DELETE` is `true`, its weekly run only lists what it would delete: check that list in the run's summary first. A manual run deletes when you untick *dry run*. Deleting also needs this repository to have the **Admin** role in the package's *Manage Actions access* settings.
+**Old images are deleted weekly.** The **Universiteams GHCR cleanup** workflow deletes images tagged only `sha-<commit>` once they're 30 days old, with their platform images, attestations and signatures, and the untagged one-platform indexes each build leaves behind. It keeps every image tagged with a version or `latest`, whatever its age. Until the repository variable `GHCR_CLEANUP_DELETE` is `true`, its weekly run only lists what it would delete: check that list in the run's summary first. A manual run deletes when you untick *dry run*. Deleting also needs this repository to have the **Admin** role in the package's *Manage Actions access* settings.
 
 ### Infrastructure
 
@@ -175,11 +181,11 @@ Production runs on an Oracle Cloud (OCI) Always Free Ampere A1 VM in `ca-montrea
 
 [release-please](https://github.com/googleapis/release-please-action) prepares each release from the Conventional Commits merged to `main`, which are the squash-merged PR titles. After each merge, the **Universiteams Release** workflow keeps a release PR open, titled like `chore(main): release 1.10.0`. It holds the next version, its `CHANGELOG.md` entry, and the `version` in `package.json` and `package-lock.json`. CI runs on it like on any PR.
 
-**To release**, merge the release PR. The workflow then tags the merge commit (`v1.10.0`) and publishes a GitHub release, and the tag starts CD. The merge also starts CI and CD's build on `main`. The tag's run waits up to 20 minutes for a passing CI check and the image for both platforms. Then it tags that image `1.10.0` and `latest` and deploys it. The deploy job's summary shows how long it took from the tag to deployed.
+**To release**, merge the release PR. The workflow then tags the merge commit (`v1.10.0`) and publishes a GitHub release, and the tag starts CD. The merge also starts CI and CD's build on `main`. The tag's run waits up to 20 minutes for a passing CI check and main's successful CD run to record its image digest. Then it tags that image `1.10.0` and `latest` and deploys by that digest. The deploy job's summary shows how long it took from the tag to deployed.
 
 - **If the tag's run is still waiting**, its log shows the state of CI and CD under Actions on the merge commit.
 - **If it gave up after 20 minutes**, check whether CI passed and the image is still in the registry. If `main`'s build failed, re-run it, then re-run the tag's run.
-- **If it says `main` has no CD run for the commit**, CI passed, but neither the image nor a main CD run appeared for five minutes. Run **Universiteams CD** by hand on a branch at that commit to publish its `sha-<commit>` image; then re-run the tag's run.
+- **If it says `main` has no CD run for the commit**, CI passed, but no push run on `main` appeared for five minutes, often because several commits were pushed together. Tag the newest commit of that push instead.
 - **If the merge commit's CI failed**, the tag's run stops at once, without tagging or deploying, and says so. Re-run CI if the failure was a fluke, then the tag's run. Otherwise fix `main` and release again.
 
 - `feat` bumps the minor version, `fix` the patch, and a breaking change (`feat!:`, or a `BREAKING CHANGE:` footer) the major.
@@ -197,7 +203,9 @@ $ git push origin v1.10.0-rc.1
 
 CD tags that commit's image `1.10.0-rc.1` without deploying it (see [Building images](#building-images)). release-please ignores the tag, so the changelog and the release PR don't change.
 
-**On a commit more than 30 days old**, the weekly cleanup may have deleted its `sha-<commit>` image, so the tag's run can time out waiting for it. Run **Universiteams CD** by hand on a branch at that commit first, then push the tag. Rebuild even if the image is still there: an old sha-only image can be deleted by a cleanup run that's already under way when your tag lands.
+**On a commit more than 30 days old**, the weekly cleanup may have deleted its short-SHA-only image. Branch runs cannot rebuild or publish it, and the old main run can no longer be re-run; release a newer commit instead. Main's digest artifact is retained for 90 days, but a recorded digest whose image has been deleted can't be promoted.
+
+**To roll back**, run CD on the current release tag with the older stable version. CD finds the successful push run for that release and deploys its recorded digest, not the mutable version tag. The artifact is retained for 90 days; an older release or one made before digest recording can't be rolled back by digest, so release a fix instead.
 
 #### Release automation setup
 
@@ -207,7 +215,9 @@ The `release tags` ruleset lets only admins and the App create, move or delete `
 
 ### Deploying
 
-A stable release tag on `main` deploys, with Ansible, the commit's published image after CI passes. See [Building images](#building-images) for tags off `main`. Only the CD workflow deploys; to roll back, run it by hand with an older version (see [`ansible/README.md`](ansible/README.md)).
+A stable release tag deploys, with Ansible, the exact digest recorded by main's successful run (or the off-main tag's build run). The image reference includes both the version and `@sha256:...`; Compose cannot substitute a retagged image. To roll back, CD reads the digest recorded by the successful release run for that version. Rollback artifacts last 90 days; versions released before digest recording or older than that cannot be rolled back by digest. Only the CD workflow deploys (see [`ansible/README.md`](ansible/README.md)).
+
+CD reuses the Ansible collections cached by CI on `main` when the collections requirements match. If the cache is missing, CD installs the pinned collections.
 
 ### Observability
 
@@ -227,8 +237,8 @@ Every series and log line Alloy ships has an `env` label: `prod` in production. 
 - **Setup:** [`terraform/grafana/README.md`](terraform/grafana/README.md) creates Alloy's token and lists the **production** variables and secrets CD needs (see also [`ansible/README.md`](ansible/README.md#deploy)).
 - **Configuration:** [`alloy/config.alloy`](alloy/config.alloy). It sends only the metrics on its keep-list, to stay well within the free tier's 10k series: to chart a new one, add it there. A change reaches production with the next release.
 - **Dashboards:** in the stack's **Universiteams** folder. Start with **Universiteams overview**; Host, Containers, Postgres, Redis and Traefik are those projects' own dashboards, adapted to what Alloy sends. They're JSON files in [`terraform/grafana/dashboards/`](terraform/grafana/dashboards/README.md), which Terraform applies; `make dashboards-check` checks them against the keep-list.
-- **Alerts:** go to a Telegram group, and critical ones also by email. They cover telemetry going silent, a metrics source failing, Postgres and Redis, the API's 5xx and latency, disk, memory, container restarts and OOM kills, backups, and the free tier's limits. [`docs/runbooks.md`](docs/runbooks.md) says what to do for each one. They're defined in [`terraform/grafana/alerts.json`](terraform/grafana/alerts.json), which `make dashboards-check` also checks and tests with promtool.
-- **Synthetic checks** come next, as code in `terraform/grafana/` ([#319](https://github.com/team120/Universiteams/issues/319)).
+- **Alerts:** go to a Telegram group, and critical ones also by email. They cover telemetry going silent, a metrics source failing, the API, Postgres or Redis being down, the API being unreachable from outside, its certificate, the API's 5xx and latency, disk, memory, container restarts and OOM kills, backups, and the free tier's limits. [`docs/runbooks.md`](docs/runbooks.md) says what to do for each one. They're defined in [`terraform/grafana/alerts.json`](terraform/grafana/alerts.json), which `make dashboards-check` also checks and tests with promtool.
+- **Outside checks:** Grafana Synthetic Monitoring calls `https://api.universiteams.com/readyz` every 2 minutes from three locations, and `https://www.universiteams.com` every 5 minutes from two. They catch what the host's own metrics can't: an API that runs but doesn't answer, a DNS failure or an expired certificate. They're defined in [`terraform/grafana/synthetic.tf`](terraform/grafana/synthetic.tf). Only the API's check has alerts; the overview shows both.
 
 #### Trying it locally
 
@@ -318,15 +328,16 @@ make format-check
 
 The **Universiteams CI** workflow (`.github/workflows/ci.yml`) runs on every PR to `main`, on every push to `main`, and by hand from the Actions tab. Its jobs run in parallel:
 
-- `changes`: decides whether the app jobs run, with `.github/scripts/changes.sh`. It takes a few seconds, and the app jobs start when it ends.
+- `changes`: decides whether the app jobs, `boot` and `ansible-lint` run, with `.github/scripts/changes.sh`.
 - `ci-scripts`: runs the tests in `.github/scripts/tests/`.
 - `test-image`: builds the image's `base` stage once, with its layers cached in the GitHub Actions cache, and uploads it as an artifact kept for one day. To re-run a test job after that, re-run all jobs.
 - `unit`: loads that image and runs the unit tests, as `make test` does, but on `docker-compose.ci.yml` where `make` uses `docker-compose.test.yml`. The two files run the same Postgres and Redis.
 - `e2e`: runs the E2E suites in parallel shards (see Test), each loading the same image.
+- `boot`: builds the release image for arm64, as in production, and starts it from `docker-compose.prod.yml` with an empty Postgres and Redis (`.github/scripts/boot-check.sh`). It passes once the migrations have run, `/readyz` answers `200` and the container is healthy. It fails, printing the logs, if the app exits or restarts, or isn't ready within 2 minutes. It doesn't start the amd64 image, Traefik or Alloy, or run the migrations on existing data, and it tests its own build of the commit, not the image CD publishes.
 - `lint-and-format`: runs `npm run typecheck`, `npm run lint:check` and `npm run format:check` directly on the runner. The local Make targets run the same scripts in Docker.
 - `terraform`: checks both Terraform root modules, `terraform/` and `terraform/grafana/`.
 - `alloy`: checks `alloy/config.alloy`, and that the Grafana dashboards and alerts in `terraform/grafana/` query only metrics Alloy sends.
-- `ansible-lint`: lints and tests `ansible/`.
+- `ansible-lint`: lints and tests `ansible/` when a PR or push changes that directory, `.github/workflows/ci.yml`, or the deployment inputs covered by the playbook tests (`.github/workflows/cd.yml` and `docker-compose.prod.yml`). It also runs if CI can't determine what changed. It skips on manual dispatch. Collections are installed from their pinned GitHub tags, cached by the requirements file, and installed with retries on cache misses.
 
 `test-image`, `unit`, `e2e` and `lint-and-format` are the app jobs. On a PR, they're skipped when every changed file is one of these, and isn't a `.ts` or `.js` file:
 
@@ -334,7 +345,9 @@ The **Universiteams CI** workflow (`.github/workflows/ci.yml`) runs on every PR 
 - a Markdown file;
 - `docker-compose.prod.yml` or `docker-compose.obs.yml`.
 
-Any other file runs them, `.github/` included. So does every push to `main` and every manual run, and so does a PR whose files can't be listed or whose head moved while they were. The infra jobs always run. To change the list, edit `changes.sh` and its tests in `.github/scripts/tests/`.
+Any other file runs them, `.github/` included. So does every push to `main` and every manual run, and so does a PR whose files can't be listed or whose head moved while they were. Terraform and Alloy checks always run. To change the list, edit `changes.sh` and its tests in `.github/scripts/tests/`.
+
+`boot` runs with the app jobs, and also whenever `ansible-lint` does, so a PR that changes only `docker-compose.prod.yml` starts it.
 
 **`CI passed` is the only required check on `main`.** It waits for every other job, fails if any of them failed or was cancelled, and counts a skipped job as passed. A new job joins it by being added to its `needs`, so jobs can be added, renamed or split without editing the `main` ruleset.
 

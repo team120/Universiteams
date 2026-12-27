@@ -68,7 +68,7 @@ export class Project {
     () => ResearchDepartment,
     (researchDepartment) => researchDepartment.projects,
     {
-      cascade: ['insert', 'update'],
+      cascade: ['insert'],
       onUpdate: 'CASCADE',
     },
   )
@@ -81,14 +81,14 @@ export class Project {
   requestEnrollmentCount: number;
   @OneToMany(() => Enrollment, (enrollment) => enrollment.project, {
     nullable: false,
-    cascade: ['insert', 'update'],
+    cascade: ['insert'],
     onUpdate: 'CASCADE',
   })
   enrollments: Enrollment[];
 
   @ManyToMany(() => Interest, (interest) => interest.projects, {
     nullable: true,
-    cascade: ['insert', 'update'],
+    cascade: ['insert'],
     onUpdate: 'CASCADE',
   })
   @JoinTable({ name: 'project_interest' })
@@ -99,7 +99,7 @@ export class Project {
 
   @OneToMany(() => Favorite, (favorite) => favorite.project, {
     nullable: true,
-    cascade: ['insert', 'update'],
+    cascade: ['insert'],
     onUpdate: 'CASCADE',
   })
   favorites: Favorite[];

@@ -1,5 +1,5 @@
 # Production stack. Ansible deploys it to the OCI host (ansible/deploy.yml), with a .env
-# next to it that sets API_TAG and DATA_DIR. `make prod` runs it locally.
+# next to it that sets API_TAG, API_DIGEST and DATA_DIR. `make prod` uses :latest without a digest.
 # Only Traefik publishes ports; the other services are reachable only inside Docker.
 services:
   reverse-proxy:
@@ -42,7 +42,7 @@ services:
       - app
   app:
     # No build: here, so a failed pull can't fall back to an image built on the server.
-    image: ghcr.io/team120/universiteams-api:${API_TAG:-latest}
+    image: ghcr.io/team120/universiteams-api:${API_TAG:-latest}${API_DIGEST:+@}${API_DIGEST:-}
     restart: unless-stopped
     working_dir: /home/node/app
     env_file:

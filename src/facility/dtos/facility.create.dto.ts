@@ -1,13 +1,24 @@
 import { Exclude, Expose } from 'class-transformer';
-import { IsOptional, IsNotEmpty, IsUrl } from 'class-validator';
+import {
+  IsOptional,
+  IsNotEmpty,
+  IsUrl,
+  IsString,
+  IsInt,
+  MaxLength,
+} from 'class-validator';
 
 @Exclude()
 export class FacilityCreateDto {
   @Expose()
   @IsNotEmpty()
+  @IsString()
+  @MaxLength(200)
   name: string;
   @Expose()
   @IsNotEmpty()
+  @IsString()
+  @MaxLength(50)
   abbreviation: string;
   @Expose()
   @IsUrl()
@@ -15,5 +26,6 @@ export class FacilityCreateDto {
   web?: string;
   @Expose()
   @IsNotEmpty()
+  @IsInt()
   institutionId: number;
 }

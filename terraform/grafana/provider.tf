@@ -12,3 +12,11 @@ provider "grafana" {
   auth     = grafana_cloud_stack_service_account_token.terraform.key
   stack_id = tonumber(data.grafana_cloud_stack.this.id)
 }
+
+# The stack's Synthetic Monitoring, which has an API and a token of its own. synthetic.tf
+# creates both with the Cloud provider above.
+provider "grafana" {
+  alias           = "synthetic"
+  sm_url          = grafana_synthetic_monitoring_installation.this.stack_sm_api_url
+  sm_access_token = grafana_synthetic_monitoring_installation.this.sm_access_token
+}

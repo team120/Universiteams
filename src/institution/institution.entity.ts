@@ -25,7 +25,7 @@ export class Institution {
 
   @OneToMany(() => Facility, (facility) => facility.institution, {
     nullable: false,
-    cascade: ['insert', 'update'],
+    cascade: ['insert'],
     onUpdate: 'CASCADE',
   })
   facilities: Facility[];

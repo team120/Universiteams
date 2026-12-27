@@ -7,6 +7,30 @@
     "summary": "No metrics from production for 10 minutes: the host, Docker or Alloy is down, or Alloy can't reach Grafana Cloud. Every other alert is blind until they're back.",
     "runbook": "production-sends-no-telemetry"
   },
+  "api-down": {
+    "title": "API is down",
+    "severity": "critical",
+    "expr": "(sum(count_over_time(container_start_time_seconds{env=\"$env\", service=\"app\"}[5m])) or on () sum(up{env=\"$env\", job=\"integrations/cadvisor\"}) * 0) / sum(sum_over_time(up{env=\"$env\", job=\"integrations/cadvisor\"}[5m])) < 0.5",
+    "for": "2m",
+    "summary": "The API's container isn't running, or crashes on every start: it was up in {{ humanizePercentage $values.A.Value }} of the last 5 minutes' checks.",
+    "runbook": "api-is-down"
+  },
+  "api-unreachable": {
+    "title": "API is unreachable from outside",
+    "severity": "critical",
+    "expr": "count(max by (probe) (probe_success{env=\"$env\", job=\"universiteams-api\"}) == 0) >= 2",
+    "for": "3m",
+    "summary": "{{ $values.A.Value }} of the 3 outside locations get no 200 from https://api.universiteams.com/readyz.",
+    "runbook": "api-is-unreachable-from-outside"
+  },
+  "api-certificate-expiring": {
+    "title": "API certificate expires soon",
+    "severity": "critical",
+    "expr": "min(probe_ssl_earliest_cert_expiry{env=\"$env\", job=\"universiteams-api\"}) - time() < 1209600",
+    "for": "1h",
+    "summary": "api.universiteams.com's certificate expires in {{ humanizeDuration $values.A.Value }}. Traefik should have renewed it 30 days before.",
+    "runbook": "api-certificate-expires-soon"
+  },
   "postgres-down": {
     "title": "Postgres is down",
     "severity": "critical",

@@ -18,6 +18,7 @@ import { getQueueToken } from '@nestjs/bull';
 import { Queue } from 'bull';
 import { ResetPasswordDto } from '../../src/auth/dtos/forget-password.dto';
 import { randomUUID } from 'crypto';
+import { routeConflictPolicy } from '../../src/utils/route-conflict.options';
 
 describe('auth', () => {
   let app: INestApplication;
@@ -59,7 +60,7 @@ describe('auth', () => {
       .useValue(tokenExpirationTimesTesting)
       .compile();
 
-    const nestApp = module.createNestApplication();
+    const nestApp = module.createNestApplication({ routeConflictPolicy });
 
     nestApp.use(cookieParser());
     try {
@@ -863,8 +864,8 @@ describe('auth', () => {
         const emailQueue = app.get<Queue>(getQueueToken('emails'));
 
         await emailQueue.whenCurrentJobsFinished();
-        expect(emailSendersMock[0].sendMail).toBeCalledTimes(1);
-        expect(emailSendersMock[1].sendMail).toBeCalledTimes(0);
+        expect(emailSendersMock[0].sendMail).toHaveBeenCalledTimes(1);
+        expect(emailSendersMock[1].sendMail).toHaveBeenCalledTimes(0);
 
         expect(res.status).toBe(200);
       });

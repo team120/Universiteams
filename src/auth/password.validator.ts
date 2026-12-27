@@ -36,8 +36,7 @@ export const requirements: IRequirement[] = [
 
 export const IsValidPassword =
   (validationOptions?: ValidationOptions) =>
-  // eslint-disable-next-line @typescript-eslint/ban-types
-  (object: Object, propertyName: string) => {
+  (object: object, propertyName: string) => {
     registerDecorator({
       name: 'IsValidPassword',
       target: object.constructor,

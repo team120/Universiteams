@@ -31,7 +31,7 @@ export class ResearchDepartment {
 
   @ManyToOne(() => Facility, (facility) => facility.researchDepartments, {
     nullable: false,
-    cascade: ['insert', 'update'],
+    cascade: ['insert'],
     onUpdate: 'CASCADE',
   })
   facility: Facility;
@@ -41,7 +41,7 @@ export class ResearchDepartment {
     (userAffiliation) => userAffiliation.researchDepartment,
     {
       nullable: true,
-      cascade: ['insert', 'update'],
+      cascade: ['insert'],
       onUpdate: 'CASCADE',
     },
   )
@@ -49,7 +49,7 @@ export class ResearchDepartment {
 
   @ManyToMany(() => Project, (project) => project.researchDepartments, {
     nullable: true,
-    cascade: ['insert', 'update'],
+    cascade: ['insert'],
     onUpdate: 'CASCADE',
   })
   projects: Project[];
