@@ -47,7 +47,7 @@ resource "grafana_cloud_access_policy_token" "synthetic" {
 
 # Turns Synthetic Monitoring on in the stack, and creates the token of the
 # grafana.synthetic provider. The provider doesn't mark that token as sensitive, so a plan
-# that replaces this shows it. The replacement deletes it.
+# that replaces this shows it, and it works until the replacement is applied (README, Day 2).
 resource "grafana_synthetic_monitoring_installation" "this" {
   stack_id              = data.grafana_cloud_stack.this.id
   metrics_publisher_key = grafana_cloud_access_policy_token.synthetic.token

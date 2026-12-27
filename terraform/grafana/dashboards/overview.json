@@ -839,7 +839,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "avg by (job) (avg_over_time(probe_success{env=\"$env\"}[$__range]))",
+          "expr": "sum by (job) (sum_over_time(probe_success{env=\"$env\"}[$__range])) / sum by (job) (count_over_time(probe_success{env=\"$env\"}[$__range]))",
           "legendFormat": "{{job}}",
           "instant": true,
           "range": false
