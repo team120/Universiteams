@@ -213,6 +213,8 @@ The `release tags` ruleset lets only admins and the App create, move or delete `
 
 A stable release tag deploys, with Ansible, the exact digest recorded by main's successful run (or the off-main tag's build run). The image reference includes both the version and `@sha256:...`; Compose cannot substitute a retagged image. To roll back, CD reads the digest recorded by the successful release run for that version. Rollback artifacts last 90 days; versions released before digest recording or older than that cannot be rolled back by digest. Only the CD workflow deploys (see [`ansible/README.md`](ansible/README.md)).
 
+CD reuses the Ansible collections cached by CI on `main` when the collections requirements match. If the cache is missing, CD installs the pinned collections.
+
 ### Observability
 
 Grafana Alloy runs next to the API on the production host and ships logs and metrics to a Grafana Cloud free stack. It scrapes metrics every minute. [ADR-0001](docs/adr/0001-observability.md) explains the choice and the free-tier budget.
