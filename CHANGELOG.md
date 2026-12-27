@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.17.3](https://github.com/team120/Universiteams/compare/v1.17.2...v1.17.3) (2026-12-27)
+
+
+### Fixes
+
+* validate and whitelist write request bodies ([#377](https://github.com/team120/Universiteams/issues/377)) ([cea3978](https://github.com/team120/Universiteams/commit/cea39786471d007614b278170c6b00af20d14571))
+
 ## [1.17.2](https://github.com/team120/Universiteams/compare/v1.17.1...v1.17.2) (2026-12-10)
 
 
