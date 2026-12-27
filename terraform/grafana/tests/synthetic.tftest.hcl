@@ -53,8 +53,9 @@ run "the_api_is_checked_as_the_alerts_expect" {
     error_message = "The alerts on the API's check must select its env and job labels: with others they'd find no data, which is OK, and never fire."
   }
 
+  # The mocked provider leaves enabled null: the real one's default is true.
   assert {
-    condition     = alltrue([for check in grafana_synthetic_monitoring_check.this : check.enabled && startswith(check.target, "https://")])
+    condition     = alltrue([for check in grafana_synthetic_monitoring_check.this : coalesce(check.enabled, true) && startswith(check.target, "https://")])
     error_message = "Every check must be enabled and use HTTPS."
   }
 }
