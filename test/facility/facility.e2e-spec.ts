@@ -4,6 +4,7 @@ import * as cookieParser from 'cookie-parser';
 import * as request from 'supertest';
 import { DataSource } from 'typeorm';
 import { FacilityE2EModule } from './facility.e2e.module';
+import { routeConflictPolicy } from '../../src/utils/route-conflict.options';
 
 describe('Facility Actions (e2e)', () => {
   let app: INestApplication;
@@ -14,7 +15,7 @@ describe('Facility Actions (e2e)', () => {
       imports: [FacilityE2EModule],
     }).compile();
 
-    app = moduleFixture.createNestApplication();
+    app = moduleFixture.createNestApplication({ routeConflictPolicy });
     app.use(cookieParser());
     await app.init();
 

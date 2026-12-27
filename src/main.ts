@@ -8,10 +8,12 @@ import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module';
 import * as cookieParser from 'cookie-parser';
 import { NestExpressApplication } from '@nestjs/platform-express';
+import { routeConflictPolicy } from './utils/route-conflict.options';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     bufferLogs: true,
+    routeConflictPolicy,
   });
   // Traefik replaces X-Forwarded-For; trust its single hop so req.ip is the client IP.
   app.set('trust proxy', 1);

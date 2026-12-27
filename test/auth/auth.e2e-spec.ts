@@ -18,6 +18,7 @@ import { getQueueToken } from '@nestjs/bull';
 import { Queue } from 'bull';
 import { ResetPasswordDto } from '../../src/auth/dtos/forget-password.dto';
 import { randomUUID } from 'crypto';
+import { routeConflictPolicy } from '../../src/utils/route-conflict.options';
 import { authThrottle, throttledMessage } from '../../src/auth/auth-throttle';
 import { resetThrottling } from '../utils/throttler.e2e';
 
@@ -61,7 +62,7 @@ describe('auth', () => {
       .useValue(tokenExpirationTimesTesting)
       .compile();
 
-    const nestApp = module.createNestApplication();
+    const nestApp = module.createNestApplication({ routeConflictPolicy });
 
     nestApp.use(cookieParser());
     try {

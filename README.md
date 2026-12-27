@@ -87,6 +87,8 @@ Two health routes follow the Kubernetes convention. Neither needs a session, and
 
 `/readyz` doesn't gate traffic, because there's one replica. Traefik stops routing to an unhealthy container, so a healthcheck on `/readyz` would turn a Redis outage into a full outage. Redis is needed for email jobs and routes that depend on queueing them, such as registration.
 
+At startup the API checks its routes for conflicts (`src/utils/route-conflict.options.ts`). Two handlers on the same method and path stop it from starting. Routes that can match the same request, such as `GET /projects/softDeleted` and `GET /projects/:id`, only log a warning, since the first one registered answers. `test/routes.e2e-spec.ts` lists the expected warnings.
+
 Login and registration start a session and set two `HttpOnly` cookies: `accessToken` (15 minutes) and `refreshToken` (7 days). When the access token has expired or its cookie is gone, `GET /auth/me` and authenticated routes renew the session with a valid refresh token and send fresh cookies. The refresh token carries a session id (`jti`) that renewals and email verification keep.
 
 The public login, registration, forgot-password and reset-password endpoints are rate-limited per client IP: 10 requests per minute, 30 per hour, 5 per 15 minutes and 10 per 15 minutes, respectively. Exceeding a limit returns `429` with `Demasiados intentos. Vuelva a intentarlo más tarde.` Production trusts one proxy hop for the client IP; this assumes Traefik replaces `X-Forwarded-For` with the real client IP.
@@ -104,6 +106,8 @@ Each project in `GET /projects` carries a `summary` instead of the full `descrip
 #### DB Admin
 
 [db.localhost](http://db.localhost) (pgAdmin; the dev login is set in `docker-compose.dev.yml`)
+
+The dev and test stacks bind published ports to `127.0.0.1` only: the dev Traefik entrypoint/dashboard use 80/8080, and the inspector uses 9229 in dev or 9228 in tests. `.github/scripts/tests/test_compose_ports.py` enforces this.
 
 ### Teardown
 
@@ -214,6 +218,8 @@ The `release tags` ruleset lets only admins and the App create, move or delete `
 ### Deploying
 
 A stable release tag deploys, with Ansible, the exact digest recorded by main's successful run (or the off-main tag's build run). The image reference includes both the version and `@sha256:...`; Compose cannot substitute a retagged image. To roll back, CD reads the digest recorded by the successful release run for that version. Rollback artifacts last 90 days; versions released before digest recording or older than that cannot be rolled back by digest. Only the CD workflow deploys (see [`ansible/README.md`](ansible/README.md)).
+
+CD reuses the Ansible collections cached by CI on `main` when the collections requirements match. If the cache is missing, CD installs the pinned collections.
 
 ### Observability
 
