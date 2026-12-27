@@ -30,7 +30,37 @@ When the trouble started with a deploy, roll back first and investigate after ([
 2. `dc logs --since 30m app` shows why it stopped. In Explore, that's `{env="prod", service="app"}`.
 3. If it started with a deploy, roll back ([`ansible/README.md`](../ansible/README.md#roll-back)). Otherwise fix the cause and start it with `dc up -d app`.
 
-A deploy leaves the API down for less than a minute, which doesn't fire this alert. The alert sees only whether the container runs: an API that runs but doesn't answer, or a DNS or certificate failure, needs a check from outside ([#319](https://github.com/team120/Universiteams/issues/319)).
+A deploy leaves the API down for less than a minute, which doesn't fire this alert. The alert sees only whether the container runs. [API is unreachable from outside](#api-is-unreachable-from-outside) fires with it, and also when the API runs but its users can't reach it.
+
+## API is unreachable from outside
+
+**Critical.** For 3 minutes, at least two of the three outside locations haven't got a `200` from [api.universiteams.com/readyz](https://api.universiteams.com/readyz). Each one calls it every 2 minutes, as a user would: over DNS, TLS and Traefik.
+
+The alerts that came with it say where to look:
+
+| Also firing | Cause |
+| :---------- | :---- |
+| [API is down](#api-is-down) | The container isn't running |
+| [Postgres is down](#postgres-is-down) or [Redis is down](#redis-is-down) | `/readyz` answers `503` while either one is down. [API answers with server errors](#api-answers-with-server-errors) counts those answers and can fire too |
+| [Production sends no telemetry](#production-sends-no-telemetry) | The host, or its network |
+| None | The API runs but doesn't answer, or its users can't get to it: go on below |
+
+1. In Explore, the checks' own logs say what failed, from each location: `{env="prod", job="universiteams-api"}`.
+2. **DNS** (`no such host`, or an address that isn't the host's): compare `dig +short api.universiteams.com` with `terraform -chdir=terraform output dns_records`, and fix the record.
+3. **Certificate** (`x509`): see [API certificate expires soon](#api-certificate-expires-soon).
+4. **Timeout or refused connection:** on the host, `dc ps reverse-proxy` and `curl -sk --resolve api.universiteams.com:443:127.0.0.1 https://api.universiteams.com/readyz`. If that answers, something blocks port 443 before Traefik: check the security list in [`terraform/network.tf`](../terraform/network.tf).
+5. **`404`:** Traefik has no route to the API, because its container is stopped or unhealthy: `dc ps app`.
+6. **It runs but hangs:** `dc logs --since 30m app`, then `dc restart app`.
+
+A deploy doesn't fire it: each location misses the API once at most.
+
+## API certificate expires soon
+
+**Critical.** `api.universiteams.com`'s certificate has less than 14 days left. Traefik renews it 30 days before it expires, so renewals have been failing for about two weeks. Once it expires, browsers refuse the API, and this alert gives way to [API is unreachable from outside](#api-is-unreachable-from-outside).
+
+1. Traefik logs why each renewal failed: `dc logs reverse-proxy | grep -i acme`, or `{env="prod", service="reverse-proxy"} |= "acme"` in Explore.
+2. Let's Encrypt validates over port 443 (the TLS challenge), so it must reach the host there, at the address in `api.universiteams.com`'s DNS record. Every name in the certificate must resolve to the host.
+3. Fix the cause, then make Traefik try again: `dc restart reverse-proxy`. Let's Encrypt limits failed validations per hour, so don't restart it in a loop.
 
 ## Postgres is down
 
@@ -120,7 +150,7 @@ The overview shows whether the API's CPU or Postgres's connections rose with it.
 
 **Warning.** The stack has been above 80% of its active series allowance for an hour (10,000 series on the free tier).
 
-See which source grew: `count by (job) ({env="prod"})` in Explore. To send fewer, tighten the keep-list in [`alloy/config.alloy`](../alloy/config.alloy). The change reaches production with the next release.
+See which source grew: `count by (job) ({env="prod"})` in Explore. To send fewer, tighten the keep-list in [`alloy/config.alloy`](../alloy/config.alloy). The change reaches production with the next release. The `universiteams-*` jobs are the outside checks, about 40 series for each location a check runs from ([`terraform/grafana/synthetic.tf`](../terraform/grafana/synthetic.tf)).
 
 ## Logs near the free tier's limit
 

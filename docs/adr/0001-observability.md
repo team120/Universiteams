@@ -22,7 +22,7 @@ What we need:
   - every container's logs, with the API's JSON `level` as a label, and the host's journal;
   - host metrics (node exporter), each container's metrics (cAdvisor), Traefik's, Postgres's (as a `monitor` role with `pg_monitor`) and Redis's, every minute, through a keep-list;
   - the nightly backup's last success time, from a textfile the backup script writes.
-- **Grafana-side resources as code:** a separate Terraform root module, [`terraform/grafana/`](../../terraform/grafana/README.md), with its state in the existing OCI bucket under its own key. The first step was Alloy's write-only token (#318). Dashboards, alert rules, and Telegram and email routing are now managed there; synthetic checks are still planned (#319).
+- **Grafana-side resources as code:** a separate Terraform root module, [`terraform/grafana/`](../../terraform/grafana/README.md), with its state in the existing OCI bucket under its own key. The first step was Alloy's write-only token (#318). Dashboards, alert rules, Telegram and email routing, and the synthetic checks are now managed there.
 - **Credentials:** Alloy's token and the `monitor` password are `production` environment secrets that CD writes to `alloy.env` on the host, apart from the app's `docker.prod.env`. Terraform's own token stays in a local, gitignored `terraform.tfvars`, like OCI's credentials.
 - **An `env` label on every series and log line** (`prod`; `local` for `make obs`), so a QA environment (#302) can share the stack.
 
@@ -50,7 +50,7 @@ The free tier (checked 2026-12-08) allows 10k active series, 50 GB of logs a mon
 
 - **Series:** `make obs` measured about 660 for the host, containers, Traefik, Postgres and Redis together, on a 10-CPU Docker Desktop VM with 8 containers; production has 2 CPUs and 5 containers. With the app's own metrics (#320), the estimate is about 3.2k, a third of the limit. The keep-list in `alloy/config.alloy` is what holds it there.
 - **Logs:** well under 1 GB a month at today's traffic. The API's request lines are the bulk; the health checks don't log them.
-- **Synthetic Monitoring:** the API every 2 minutes from 3 probes and the frontend every 5 minutes from 2, about 83k executions a month.
+- **Synthetic Monitoring:** the API every 2 minutes from 3 probes and the frontend every 5 minutes from 2, about 82k executions in a 30-day month, 85k in a 31-day one. `terraform test` fails if a change takes them over the limit. Each location a check runs from adds about 40 series, 200 in all.
 
 ## Consequences
 
