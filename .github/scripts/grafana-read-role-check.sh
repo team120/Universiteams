@@ -108,10 +108,14 @@ echo "== It signs in with its password only, and runs the leader query"
 if as_role grafana_read wrong_password <<< 'SELECT 1' > /dev/null 2>&1; then
   fail "grafana_read signed in with a wrong password."
 fi
-as_role grafana_read "$password" <<< "$leader_query" > "$tmp/as_role"
-admin <<< "$leader_query" > "$tmp/as_admin"
+as_role grafana_read "$password" <<< "$leader_query"
+# Every seeded project has one leader, so compare the answer for all of them.
+all_projects=${leader_query/<> 1/>= 0}
+as_role grafana_read "$password" <<< "$all_projects" > "$tmp/as_role"
+admin <<< "$all_projects" > "$tmp/as_admin"
+[[ -s "$tmp/as_admin" ]] || fail "There are no projects to compare."
 diff "$tmp/as_admin" "$tmp/as_role" || fail "The leader query answers something else to grafana_read."
-echo "Same $(wc -l < "$tmp/as_role") rows as the superuser."
+echo "Same $(wc -l < "$tmp/as_role") projects as the superuser."
 
 echo "== It reads nothing else, and writes nothing"
 for column in email password '"firstName"' '"lastName"' '"refreshUserSecret"' '"systemRole"'; do
@@ -167,7 +171,8 @@ in_postgres 'createdb -U "$POSTGRES_USER" restored &&
 in_postgres 'dropdb -U "$POSTGRES_USER" restored'
 
 image=$(docker inspect --format '{{.Config.Image}}' "$("${compose[@]}" ps --quiet postgres)")
-docker run --detach --name "$scratch" --env-file docker.prod.env "$image" > /dev/null
+docker run --detach --name "$scratch" -e POSTGRES_USER=scratch -e POSTGRES_PASSWORD=scratch \
+  -e POSTGRES_DB=universiteams "$image" > /dev/null
 timeout 60 docker exec "$scratch" sh -c 'until pg_isready -q -h 127.0.0.1; do sleep 1; done'
 docker exec -i "$scratch" sh -c \
   'pg_restore --exit-on-error --single-transaction --no-owner --no-acl -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
