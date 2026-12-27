@@ -92,6 +92,25 @@ describe('Auth service', () => {
 
       expect(verify).toHaveBeenCalledWith('dummy-hash', 'Password_1');
     });
+
+    it.each([
+      // argon2 0.28's defaults, as in the accounts created before the upgrade
+      ['also verify the dummy hash', { memoryCost: 4096, parallelism: 1 }, 2],
+      ['verify only the stored hash', {}, 1],
+    ])(
+      'should %s when the stored hash has parameters %j',
+      async (_, options, calls) => {
+        const password = await argon2.hash('Password_1', options);
+        userRepo.findOne.mockResolvedValue({ id: 1, password });
+        const verify = jest.spyOn(argon2, 'verify');
+
+        await expect(
+          service.login({ email: 'user1@example.com', password: 'wrong' }),
+        ).rejects.toBeInstanceOf(Unauthorized);
+
+        expect(verify).toHaveBeenCalledTimes(calls);
+      },
+    );
   });
 
   describe('forgotPassword', () => {

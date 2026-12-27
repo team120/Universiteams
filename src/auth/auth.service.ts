@@ -70,12 +70,19 @@ export class AuthService {
       .catch((e: Error) => {
         throw new DbException(e.message, e.stack);
       });
+    const dummyHash = await this.getDummyPasswordHash();
     if (!user) {
-      await argon2.verify(await this.getDummyPasswordHash(), loginDto.password);
+      await argon2.verify(dummyHash, loginDto.password);
       throw new Unauthorized('Credenciales inválidas');
     }
 
-    const hashMatches = await argon2.verify(user.password, loginDto.password);
+    const [hashMatches] = await Promise.all([
+      argon2.verify(user.password, loginDto.password),
+      // Hashes made before argon2 0.45 use cheaper parameters, so checking one is about five
+      // times faster: check the dummy one too, or the time would tell these accounts apart.
+      argon2.needsRehash(user.password) &&
+        argon2.verify(dummyHash, loginDto.password),
+    ]);
     if (!hashMatches) throw new Unauthorized('Credenciales inválidas');
 
     return this.tokenService.generateTokens(user);
