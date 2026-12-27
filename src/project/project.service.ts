@@ -897,6 +897,13 @@ export class ProjectService {
           throw new BadRequest(
             'Este usuario no está inscripto en este proyecto',
           );
+        // Nobody can become the Leader later, so without one the project could
+        // never be updated or deleted again
+        if (enrollment.role === ProjectRole.Leader) {
+          throw new BadRequest(
+            'El líder no puede darse de baja del proyecto, pero puede eliminarlo',
+          );
+        }
 
         // move to unenroll request state and add message
         await this.changeEnrollmentState(manager, enrollment, {
@@ -1210,11 +1217,14 @@ export class ProjectService {
     });
     if (!project) throw projectNotFoundError;
 
-    const isUserAdmin = await this.isUserAdmin(currentUser, projectId);
-    if (!isUserAdmin) {
+    const callerRole = await this.findManagerRole(currentUser, projectId);
+    if (callerRole === null) {
       throw new Forbidden(
         'No tienes autorización para expulsar a los usuarios de este proyecto',
       );
+    }
+    if (userId === currentUser.id) {
+      throw new Forbidden('No puedes expulsarte a ti mismo de este proyecto');
     }
 
     await this.projectRepository.manager
@@ -1229,6 +1239,10 @@ export class ProjectService {
             'Este usuario no está inscripto en este proyecto',
           );
         }
+        this.assertCanManageMember(
+          callerRole,
+          enrollment.role ?? ProjectRole.Member,
+        );
 
         // Move to Kicked state
         await this.changeEnrollmentState(manager, enrollment, {
@@ -1258,11 +1272,14 @@ export class ProjectService {
     });
     if (!project) throw projectNotFoundError;
 
-    const isUserAdmin = await this.isUserAdmin(currentUser, projectId);
-    if (!isUserAdmin) {
+    const callerRole = await this.findManagerRole(currentUser, projectId);
+    if (callerRole === null) {
       throw new Forbidden(
         'No tienes autorización para cambiar los roles a los usuarios en este proyecto',
       );
+    }
+    if (userId === currentUser.id) {
+      throw new Forbidden('No puedes cambiar tu propio rol en este proyecto');
     }
 
     await this.projectRepository.manager
@@ -1277,6 +1294,11 @@ export class ProjectService {
             'Este usuario no está inscripto en este proyecto',
           );
         }
+        this.assertCanManageMember(
+          callerRole,
+          enrollment.role ?? ProjectRole.Member,
+          enrollRequestAdminDto.role,
+        );
 
         await this.changeEnrollmentState(manager, enrollment, {
           role: enrollRequestAdminDto.role,
@@ -1293,23 +1315,48 @@ export class ProjectService {
     currentUser: CurrentUserWithoutTokens,
     projectId: number,
   ) {
+    return (await this.findManagerRole(currentUser, projectId)) !== null;
+  }
+
+  private async findManagerRole(
+    currentUser: CurrentUserWithoutTokens,
+    projectId: number,
+  ): Promise<ProjectRole | null> {
     const currentUserEnrollment = await this.enrollmentRepository
       .createQueryBuilder('enrollment')
-      .select('enrollment.id')
+      .select(['enrollment.id', 'enrollment.role'])
       .where('enrollment.userId = :userId', { userId: currentUser.id })
       .andWhere('enrollment.projectId = :projectId', { projectId })
       .andWhere('enrollment.role IN (:...roles)', {
         roles: [ProjectRole.Admin, ProjectRole.Leader],
       })
-      // A kicked or unenrolled admin keeps the role but is no longer a member
+      // A kicked or unenrolled manager keeps the role but is no longer a member
       .andWhere('enrollment.requestState = :acceptedState', {
         acceptedState: RequestState.Accepted,
       })
       .getOne();
 
-    if (!currentUserEnrollment) return false;
+    return currentUserEnrollment?.role ?? null;
+  }
 
-    return true;
+  private assertCanManageMember(
+    callerRole: ProjectRole,
+    targetRole: ProjectRole,
+    newRole?: ProjectRole,
+  ) {
+    if (targetRole === ProjectRole.Leader) {
+      throw new Forbidden(
+        'No se puede modificar la inscripción del líder del proyecto',
+      );
+    }
+    if (targetRole === ProjectRole.Admin && callerRole !== ProjectRole.Leader) {
+      throw new Forbidden(
+        'Solo el líder del proyecto puede gestionar a otros administradores',
+      );
+    }
+    if (newRole === ProjectRole.Leader) {
+      throw new Forbidden('No se puede otorgar el rol de líder del proyecto');
+    }
   }
 
   private async validateLeaderRoleInProject(
@@ -1344,7 +1391,7 @@ export class ProjectService {
         project: { id: projectId },
         user: { id: userId },
       },
-      select: ['id', 'requestState', 'senderId'],
+      select: ['id', 'requestState', 'senderId', 'role'],
     });
   }
 

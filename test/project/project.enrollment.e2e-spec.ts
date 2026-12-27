@@ -577,6 +577,203 @@ describe('Project enrollments (e2e)', () => {
     });
   });
 
+  describe('when a project admin tries to take over the project', () => {
+    const enrollmentFor = (userId: number) =>
+      conn.getRepository(Enrollment).findOne({
+        where: { project: { id: projectId }, user: { id: userId } },
+      });
+
+    const insertAcceptedEnrollment = (userId: number, role: ProjectRole) =>
+      conn.getRepository(Enrollment).insert({
+        project: { id: projectId },
+        user: { id: userId },
+        role,
+        requestState: RequestState.Accepted,
+      });
+
+    const changeRole = (cookie: string, userId: number, role: string) =>
+      request(app.getHttpServer())
+        .put(`/projects/${projectId}/enrollments/${userId}/change-role`)
+        .set('Cookie', cookie)
+        .send({ role });
+
+    const kick = (cookie: string, userId: number) =>
+      request(app.getHttpServer())
+        .put(`/projects/${projectId}/enrollments/${userId}/kick`)
+        .set('Cookie', cookie)
+        .send({ message: 'Expulsado' });
+
+    beforeEach(async () => {
+      await insertAcceptedEnrollment(outsiderId, ProjectRole.Admin);
+    });
+
+    afterEach(async () => {
+      await conn
+        .getRepository(Enrollment)
+        .update(
+          { project: { id: projectId }, user: { id: leaderId } },
+          { role: ProjectRole.Leader, requestState: RequestState.Accepted },
+        );
+    });
+
+    it('should not let an admin promote themself to Leader', async () => {
+      const res = await changeRole(
+        await login(outsider),
+        outsiderId,
+        ProjectRole.Leader,
+      );
+
+      expect(res.status).toBe(403);
+      expect(await enrollmentFor(outsiderId)).toMatchObject({
+        role: ProjectRole.Admin,
+        requestState: RequestState.Accepted,
+      });
+    });
+
+    it('should not let an admin change the Leader role', async () => {
+      const res = await changeRole(
+        await login(outsider),
+        leaderId,
+        ProjectRole.Member,
+      );
+
+      expect(res.status).toBe(403);
+      expect(await enrollmentFor(leaderId)).toMatchObject({
+        role: ProjectRole.Leader,
+        requestState: RequestState.Accepted,
+      });
+    });
+
+    it('should not let an admin kick the Leader or change the member count', async () => {
+      const res = await kick(await login(outsider), leaderId);
+
+      expect(res.status).toBe(403);
+      expect(await enrollmentFor(leaderId)).toMatchObject({
+        role: ProjectRole.Leader,
+        requestState: RequestState.Accepted,
+      });
+      expect((await getProject()).userCount).toBe(initialProject.userCount);
+    });
+
+    it('should not let an admin change another Admin role', async () => {
+      await insertAcceptedEnrollment(otherOutsiderId, ProjectRole.Admin);
+
+      const res = await changeRole(
+        await login(outsider),
+        otherOutsiderId,
+        ProjectRole.Member,
+      );
+
+      expect(res.status).toBe(403);
+      expect(await enrollmentFor(otherOutsiderId)).toMatchObject({
+        role: ProjectRole.Admin,
+        requestState: RequestState.Accepted,
+      });
+    });
+
+    it('should not let an admin grant Leader to a Member', async () => {
+      await insertAcceptedEnrollment(otherOutsiderId, ProjectRole.Member);
+
+      const res = await changeRole(
+        await login(outsider),
+        otherOutsiderId,
+        ProjectRole.Leader,
+      );
+
+      expect(res.status).toBe(403);
+      expect(await enrollmentFor(otherOutsiderId)).toMatchObject({
+        role: ProjectRole.Member,
+        requestState: RequestState.Accepted,
+      });
+    });
+
+    it('should not let the Leader grant Leader to a Member', async () => {
+      await insertAcceptedEnrollment(otherOutsiderId, ProjectRole.Member);
+
+      const res = await changeRole(
+        await login(leader),
+        otherOutsiderId,
+        ProjectRole.Leader,
+      );
+
+      expect(res.status).toBe(403);
+      expect(await enrollmentFor(otherOutsiderId)).toMatchObject({
+        role: ProjectRole.Member,
+        requestState: RequestState.Accepted,
+      });
+    });
+
+    it('should not let the Leader change their own role', async () => {
+      const res = await changeRole(
+        await login(leader),
+        leaderId,
+        ProjectRole.Member,
+      );
+
+      expect(res.status).toBe(403);
+      expect(await enrollmentFor(leaderId)).toMatchObject({
+        role: ProjectRole.Leader,
+        requestState: RequestState.Accepted,
+      });
+    });
+
+    it('should not let the Leader unenroll and leave the project without one', async () => {
+      const res = await request(app.getHttpServer())
+        .put(`/projects/${projectId}/enrollment/unenroll`)
+        .set('Cookie', await login(leader))
+        .send({ message: 'Me voy' });
+
+      expect(res.status).toBe(400);
+      expect(await enrollmentFor(leaderId)).toMatchObject({
+        role: ProjectRole.Leader,
+        requestState: RequestState.Accepted,
+      });
+      expect((await getProject()).userCount).toBe(initialProject.userCount);
+    });
+
+    it('should let the Leader kick an Admin', async () => {
+      const res = await kick(await login(leader), outsiderId);
+
+      expect(res.status).toBe(200);
+      expect(await enrollmentFor(outsiderId)).toMatchObject({
+        role: ProjectRole.Admin,
+        requestState: RequestState.Kicked,
+      });
+    });
+
+    it('should reject a role that is not in the ProjectRole enum', async () => {
+      await insertAcceptedEnrollment(otherOutsiderId, ProjectRole.Member);
+
+      const res = await changeRole(
+        await login(leader),
+        otherOutsiderId,
+        'Owner',
+      );
+
+      expect(res.status).toBe(400);
+      expect(await enrollmentFor(otherOutsiderId)).toMatchObject({
+        role: ProjectRole.Member,
+        requestState: RequestState.Accepted,
+      });
+    });
+
+    it('should let the Leader grant Admin to a Member', async () => {
+      await insertAcceptedEnrollment(otherOutsiderId, ProjectRole.Member);
+
+      const res = await changeRole(
+        await login(leader),
+        otherOutsiderId,
+        ProjectRole.Admin,
+      );
+
+      expect(res.status).toBe(200);
+      expect(await enrollmentFor(otherOutsiderId)).toMatchObject({
+        role: ProjectRole.Admin,
+        requestState: RequestState.Accepted,
+      });
+    });
+  });
+
   describe('Former admins', () => {
     it.each([RequestState.Kicked, RequestState.Unenrolled])(
       'should not let a leader whose enrollment is %s delete the project',
