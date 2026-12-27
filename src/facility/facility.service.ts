@@ -119,6 +119,9 @@ export class FacilityService {
       where: { id: facilityId },
     });
     if (!facility) throw new NotFound('Regional no encontrada');
+    if (facilityDto.name == null) {
+      throw new BadRequest('Ya existe una facilidad con ese nombre');
+    }
     const existingFacility = await this.facilityRepository.findOne({
       where: { name: facilityDto.name },
     });

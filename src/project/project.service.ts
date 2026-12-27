@@ -399,6 +399,9 @@ export class ProjectService {
     // Validate if there is an existing project with the same name.
     // Deleted projects keep their names: the name column is unique
     if (updateDto.name !== project.name) {
+      if (updateDto.name == null) {
+        throw new BadRequest(projectNameTakenMessage);
+      }
       const existingProject = await this.projectRepository.findOne({
         where: { name: updateDto.name },
         withDeleted: true,

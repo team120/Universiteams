@@ -26,6 +26,38 @@ describe('Facility Actions (e2e)', () => {
     await app.close();
   });
 
+  it.each([
+    ['/facilities/1', 'Ya existe una facilidad con ese nombre'],
+    ['/research-departments/1', 'Ya existe un departamento con ese nombre'],
+  ])(
+    'should return BadRequest when an update to %s omits the name',
+    async (url, message) => {
+      const [{ systemRole }] = await conn.query(
+        `SELECT "systemRole" FROM "user" WHERE id = 2`,
+      );
+      try {
+        await conn.query(
+          `UPDATE "user" SET "systemRole" = 'admin' WHERE id = 2`,
+        );
+        const login = await request(app.getHttpServer())
+          .post('/auth/login')
+          .send({ email: 'user2@example.com', password: 'Password_2' })
+          .expect(200);
+
+        const res = await request(app.getHttpServer())
+          .put(url)
+          .set('Cookie', login.header['set-cookie'][0])
+          .send({});
+        expect(res.status).toBe(400);
+        expect(res.body.message).toBe(message);
+      } finally {
+        await conn.query(`UPDATE "user" SET "systemRole" = $1 WHERE id = 2`, [
+          systemRole,
+        ]);
+      }
+    },
+  );
+
   it('should only create and update facilities from explicit DTO fields', async () => {
     const [{ systemRole }] = await conn.query(
       `SELECT "systemRole" FROM "user" WHERE id = 2`,

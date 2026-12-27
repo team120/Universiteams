@@ -145,6 +145,15 @@ describe('Institution Actions (e2e)', () => {
           updateFacilityName,
         ]),
       ).toHaveLength(0);
+
+      const missingName = await request(app.getHttpServer())
+        .put(`/institutions/${institutionId}`)
+        .set('Cookie', cookie)
+        .send({ abbreviation: 'UPDATED' });
+      expect(missingName.status).toBe(400);
+      expect(missingName.body.message).toBe(
+        'Ya existe una institución con ese nombre',
+      );
     } finally {
       await conn.query('DELETE FROM research_department WHERE name = $1', [
         'hacked-department',

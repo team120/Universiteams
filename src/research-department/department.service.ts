@@ -136,6 +136,9 @@ export class ResearchDepartmentService {
       where: { id: departmentId },
     });
     if (!researchDepartment) throw new NotFound('Departamento no encontrado');
+    if (departmentDto.name == null) {
+      throw new BadRequest('Ya existe un departamento con ese nombre');
+    }
     const existingDepartment = await this.departmentRepository.findOne({
       where: { name: departmentDto.name },
     });

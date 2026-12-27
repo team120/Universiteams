@@ -120,6 +120,9 @@ export class InstitutionService {
       where: { id: institutionId },
     });
     if (!institution) throw institutionNotFoundError;
+    if (institutionDto.name == null) {
+      throw new BadRequest('Ya existe una institución con ese nombre');
+    }
     const existingInstitution = await this.institutionRepository.findOne({
       where: { name: institutionDto.name },
     });
