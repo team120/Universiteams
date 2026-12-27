@@ -20,9 +20,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Decides whether the app jobs (test-image, unit, e2e, lint-and-format) run:
-  # .github/scripts/changes.sh skips them only on a PR whose every changed file is on its
-  # infra/docs list, and fails safe to running them. The ci-scripts job tests it.
+  # Decides whether the app jobs and ansible-lint run. The ci-scripts job tests it.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -31,15 +29,19 @@ jobs:
       pull-requests: read
     outputs:
       app: ${{ steps.files.outputs.app }}
+      ansible: ${{ steps.files.outputs.ansible }}
     steps:
       - uses: actions/checkout@v7
-      - name: List the PR's changed files
+        with:
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }}
+      - name: Determine which jobs to run
         id: files
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
         run: .github/scripts/changes.sh >> "$GITHUB_OUTPUT"
 
   # Builds docker-bake.hcl's `base` target from the checkout, once per run, and uploads it as
@@ -212,6 +214,8 @@ jobs:
   # Lints ansible/ with ansible-lint's production profile, against the pinned collections,
   # and tests which playbook installs what.
   ansible-lint:
+    needs: changes
+    if: needs.changes.outputs.ansible != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -224,12 +228,27 @@ jobs:
           python-version: '3.14'
           cache: pip
           cache-dependency-path: ansible/requirements*.txt
-      - name: Install ansible-lint and the collections
+      - name: Install ansible-lint
+        run: pip install -r requirements-lint.txt
+      - name: Cache Ansible collections
+        id: collections
+        uses: actions/cache@v5
+        with:
+          path: ansible/collections
+          key: ansible-collections-${{ runner.os }}-${{ hashFiles('ansible/requirements.yml') }}
+      - name: Install the collections
+        if: steps.collections.outputs.cache-hit != 'true'
         run: |
-          pip install -r requirements-lint.txt
+          for delay in 10 20; do
+            if ansible-galaxy collection install -r requirements.yml -p collections; then
+              exit 0
+            fi
+            echo "Collection install failed; retrying in ${delay}s."
+            sleep "$delay"
+          done
           ansible-galaxy collection install -r requirements.yml -p collections
       - name: Lint
-        run: ansible-lint
+        run: ansible-lint --offline
       - name: Test the playbooks
         run: python -B -m unittest discover -s tests
 

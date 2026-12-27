@@ -1,11 +1,18 @@
 ---
 collections:
   # docker_compose_v2 starts the stack in deploy.yml.
-  - name: community.docker
+  - name: https://github.com/ansible-collections/community.docker.git
+    type: git
     version: 5.4.1
   # filesystem creates the data volume's filesystem in host.yml.
-  - name: community.general
+  - name: https://github.com/ansible-collections/community.general.git
+    type: git
     version: 14.1.0
   # mount and authorized_key in host.yml.
-  - name: ansible.posix
+  - name: https://github.com/ansible-collections/ansible.posix.git
+    type: git
     version: 2.2.2
+  # community.docker and community.general depend on community.library_inventory_filtering_v1.
+  - name: https://github.com/ansible-collections/community.library_inventory_filtering.git
+    type: git
+    version: 1.1.5
