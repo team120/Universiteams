@@ -897,6 +897,13 @@ export class ProjectService {
           throw new BadRequest(
             'Este usuario no está inscripto en este proyecto',
           );
+        // Nobody can become the Leader later, so without one the project could
+        // never be updated or deleted again
+        if (enrollment.role === ProjectRole.Leader) {
+          throw new BadRequest(
+            'El líder no puede darse de baja del proyecto, pero puede eliminarlo',
+          );
+        }
 
         // move to unenroll request state and add message
         await this.changeEnrollmentState(manager, enrollment, {

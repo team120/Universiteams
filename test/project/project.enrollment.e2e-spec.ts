@@ -705,6 +705,20 @@ describe('Project enrollments (e2e)', () => {
       });
     });
 
+    it('should not let the Leader unenroll and leave the project without one', async () => {
+      const res = await request(app.getHttpServer())
+        .put(`/projects/${projectId}/enrollment/unenroll`)
+        .set('Cookie', await login(leader))
+        .send({ message: 'Me voy' });
+
+      expect(res.status).toBe(400);
+      expect(await enrollmentFor(leaderId)).toMatchObject({
+        role: ProjectRole.Leader,
+        requestState: RequestState.Accepted,
+      });
+      expect((await getProject()).userCount).toBe(initialProject.userCount);
+    });
+
     it('should let the Leader kick an Admin', async () => {
       const res = await kick(await login(leader), outsiderId);
 
