@@ -103,6 +103,8 @@ Each project in `GET /projects` carries a `summary` instead of the full `descrip
 
 [db.localhost](http://db.localhost) (pgAdmin; the dev login is set in `docker-compose.dev.yml`)
 
+The dev and test stacks bind published ports to `127.0.0.1` only: the dev Traefik entrypoint/dashboard use 80/8080, and the inspector uses 9229 in dev or 9228 in tests. `.github/scripts/tests/test_compose_ports.py` enforces this.
+
 ### Teardown
 
 ```bash
