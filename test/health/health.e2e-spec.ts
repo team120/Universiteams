@@ -64,9 +64,15 @@ describe('Health (e2e)', () => {
 
       expect(res.body).toEqual({
         status: 'ok',
-        info: { postgres: { status: 'up' }, redis: { status: 'up' } },
+        info: {
+          postgres: { status: 'up', responseTime: expect.any(Number) },
+          redis: { status: 'up' },
+        },
         error: {},
-        details: { postgres: { status: 'up' }, redis: { status: 'up' } },
+        details: {
+          postgres: { status: 'up', responseTime: expect.any(Number) },
+          redis: { status: 'up' },
+        },
       });
     });
 
@@ -77,12 +83,12 @@ describe('Health (e2e)', () => {
 
       expect(res.body).toEqual({
         status: 'error',
-        info: { postgres: { status: 'up' } },
+        info: { postgres: { status: 'up', responseTime: expect.any(Number) } },
         error: {
           redis: { status: 'down', message: 'Connection is closed.' },
         },
         details: {
-          postgres: { status: 'up' },
+          postgres: { status: 'up', responseTime: expect.any(Number) },
           redis: { status: 'down', message: 'Connection is closed.' },
         },
       });

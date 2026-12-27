@@ -1,9 +1,8 @@
 import { InjectQueue } from '@nestjs/bull';
 import { Injectable } from '@nestjs/common';
 import {
-  HealthCheckError,
-  HealthIndicator,
   HealthIndicatorResult,
+  HealthIndicatorService,
 } from '@nestjs/terminus';
 import { Queue } from 'bull';
 import { emailQueueProcessor } from '../email/email.processor';
@@ -14,17 +13,17 @@ import { emailQueueProcessor } from '../email/email.processor';
  * wait until it's back: the timeout reports it down instead.
  */
 @Injectable()
-export class RedisHealthIndicator extends HealthIndicator {
+export class RedisHealthIndicator {
   constructor(
     @InjectQueue(emailQueueProcessor) private readonly emailQueue: Queue,
-  ) {
-    super();
-  }
+    private readonly healthIndicatorService: HealthIndicatorService,
+  ) {}
 
   async pingCheck(
     key: string,
     timeoutMs: number,
   ): Promise<HealthIndicatorResult> {
+    const indicator = this.healthIndicatorService.check(key);
     let timer: NodeJS.Timeout;
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(
@@ -35,13 +34,10 @@ export class RedisHealthIndicator extends HealthIndicator {
 
     try {
       await Promise.race([this.emailQueue.client.ping(), timeout]);
-      return this.getStatus(key, true);
+      return indicator.up();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      throw new HealthCheckError(
-        'Redis check failed',
-        this.getStatus(key, false, { message }),
-      );
+      return indicator.down({ message });
     } finally {
       clearTimeout(timer);
     }
