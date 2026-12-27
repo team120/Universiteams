@@ -230,12 +230,12 @@ jobs:
           cache-dependency-path: ansible/requirements*.txt
       - name: Install ansible-lint
         run: pip install -r requirements-lint.txt
-      - name: Cache Ansible Galaxy collections
+      - name: Cache Ansible collections
         id: collections
         uses: actions/cache@v5
         with:
           path: ansible/collections
-          key: ansible-galaxy-${{ runner.os }}-${{ hashFiles('ansible/requirements.yml') }}
+          key: ansible-collections-${{ runner.os }}-${{ hashFiles('ansible/requirements.yml') }}
       - name: Install the collections
         if: steps.collections.outputs.cache-hit != 'true'
         run: |
@@ -243,7 +243,7 @@ jobs:
             if ansible-galaxy collection install -r requirements.yml -p collections; then
               exit 0
             fi
-            echo "Galaxy install failed; retrying in ${delay}s."
+            echo "Collection install failed; retrying in ${delay}s."
             sleep "$delay"
           done
           ansible-galaxy collection install -r requirements.yml -p collections
