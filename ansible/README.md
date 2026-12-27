@@ -93,13 +93,13 @@ A new Postgres major is the exception. Postgres keeps each major's data in its o
 
 `grafana_read` is for querying production's data from Grafana. Nothing connects as it yet. It can read only the columns granted in [`files/grafana-read-role.sql`](files/grafana-read-role.sql), which leave out emails, names, password hashes, session secrets and what users write, except project names. It can't write. Postgres logs every query it runs, and Alloy ships that log to Grafana Cloud.
 
-Store its password on your machine, without printing it, and then deploy:
+Generate its password in your password manager, 32 or more letters and digits, and keep it there: Grafana will need it too, and GitHub never shows a secret again. Then store it, pasting it when `gh` asks, and deploy:
 
 ```bash
-$ openssl rand -hex 32 | gh secret set POSTGRES_GRAFANA_READ_PASSWORD --env production
+$ gh secret set POSTGRES_GRAFANA_READ_PASSWORD --env production
 ```
 
-GitHub never shows a secret again. To rotate the password, set a new one the same way and redeploy.
+To rotate the password, set a new one the same way and redeploy.
 
 - **Without the secret,** the deploy shows a warning and leaves the role as it is, or missing. A malformed password stops the deploy before it changes anything.
 - **If the role's step fails,** the CD run fails and says why, but the API is already running the new version, and the role keeps what it had. Nothing needs a rollback: fix the cause and deploy again.
