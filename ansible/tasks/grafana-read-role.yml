@@ -1,0 +1,33 @@
+---
+# Creates or updates the Postgres role grafana_read (files/grafana-read-role.sql). deploy.yml
+# imports it last, once the API runs: the grants need its migrated schema, and a failure here
+# leaves the API up. tests/test_playbooks.py runs it with a stub docker.
+- name: Create or update the grafana_read role
+  community.docker.docker_compose_v2_exec:
+    project_src: "{{ deploy_dir }}"
+    project_name: universiteams
+    files:
+      - "{{ compose_file }}"
+    service: postgres
+    argv:
+      - sh
+      - -c
+      - psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+    stdin: |-
+      \set grafana_read_password '{{ grafana_read_password }}'
+      {{ lookup('ansible.builtin.file', repo_dir ~ '/ansible/files/grafana-read-role.sql') }}
+  register: grafana_read_role
+  # The next task fails instead: no_log would hide psql's reason here.
+  failed_when: false
+  changed_when: "'CREATE ROLE' in grafana_read_role.stdout | default('')"
+  no_log: true
+
+- name: Require the grafana_read role to be up to date
+  ansible.builtin.assert:
+    that: grafana_read_role.rc | default(1) == 0
+    fail_msg: >-
+      The API is deployed and running, but the grafana_read role wasn't updated and keeps
+      what it had before: {{ grafana_read_role.stderr
+      | default(grafana_read_role.msg, true) | default('no output', true)
+      | replace(grafana_read_password, '***') }}
+    quiet: true

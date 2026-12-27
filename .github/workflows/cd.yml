@@ -291,9 +291,14 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
           DIGEST: ${{ steps.version.outputs.digest }}
           ALLOW_DOWNGRADE: ${{ steps.version.outputs.allow_downgrade }}
+          # Optional, and not kept on the host: ansible/tasks/grafana-read-role.yml uses it.
+          POSTGRES_GRAFANA_READ_PASSWORD: ${{ secrets.POSTGRES_GRAFANA_READ_PASSWORD }}
         run: |
           # An empty inventory matches no host, and Ansible would report success.
           : "${SERVER_HOST:?Set the SERVER_HOST secret}" "${SERVER_USER:?Set the SERVER_USER secret}"
+          if [ -z "$POSTGRES_GRAFANA_READ_PASSWORD" ]; then
+            echo "::warning::POSTGRES_GRAFANA_READ_PASSWORD isn't set, so this deploy skips the grafana_read role (ansible/README.md)."
+          fi
           ansible-playbook ansible/deploy.yml \
             -i "$SERVER_HOST," \
             -u "$SERVER_USER" \
