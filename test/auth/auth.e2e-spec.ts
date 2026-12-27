@@ -863,8 +863,8 @@ describe('auth', () => {
         const emailQueue = app.get<Queue>(getQueueToken('emails'));
 
         await emailQueue.whenCurrentJobsFinished();
-        expect(emailSendersMock[0].sendMail).toBeCalledTimes(1);
-        expect(emailSendersMock[1].sendMail).toBeCalledTimes(0);
+        expect(emailSendersMock[0].sendMail).toHaveBeenCalledTimes(1);
+        expect(emailSendersMock[1].sendMail).toHaveBeenCalledTimes(0);
 
         expect(res.status).toBe(200);
       });

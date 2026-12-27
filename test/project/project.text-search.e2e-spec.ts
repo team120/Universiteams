@@ -160,9 +160,13 @@ describe('Project Actions (e2e)', () => {
         'should get the completed project "Estrategias para el diseño óptimo..." (inputValue %p)',
         async (generalSearchText: string) => {
           await request(app.getHttpServer())
-            .get(
-              `/projects?generalSearch=${generalSearchText}&isDown=true&offset=0&limit=5`,
-            )
+            .get('/projects')
+            .query({
+              generalSearch: generalSearchText,
+              isDown: true,
+              offset: 0,
+              limit: 5,
+            })
             .then((res) => {
               expect(res.status).toBe(200);
               expect(res.body.projectCount).toBe(1);
@@ -183,9 +187,13 @@ describe('Project Actions (e2e)', () => {
         'should get the completed project "Estrategias para el diseño óptimo..." (inputValue %p)',
         async (generalSearchText: string) => {
           await request(app.getHttpServer())
-            .get(
-              `/projects?generalSearch=${generalSearchText}&isDown=true&offset=0&limit=5`,
-            )
+            .get('/projects')
+            .query({
+              generalSearch: generalSearchText,
+              isDown: true,
+              offset: 0,
+              limit: 5,
+            })
             .then((res) => {
               expect(res.status).toBe(200);
               expect(res.body.projectCount).toBe(1);
