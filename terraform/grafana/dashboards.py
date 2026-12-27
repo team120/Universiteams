@@ -15,7 +15,8 @@ edits made by hand to its JSON are lost on the next run.
 - has a panel whose gridPos Grafana 13's dashboard API rejects: off the 24-column grid,
   or without a width or height;
 - has a Prometheus selector that doesn't start with env="$env", or a Loki query without it;
-- queries a metric that alloy/config.alloy doesn't keep, which never reaches Grafana Cloud.
+- queries a metric that neither alloy/config.alloy keeps nor the outside checks publish
+  (SYNTHETIC_METRICS), which never reaches Grafana Cloud.
 
 It also fails when an alert in alerts.json:
 - has an id that doesn't make a Grafana uid, a field it doesn't know or lacks one, a
@@ -55,6 +56,13 @@ ALERTS = HERE / "alerts.json"
 PROMTOOL_TESTS = HERE / "tests" / "alerts.promtest.yml"  # its rule_files: alerts.rules.json
 OBSERVABILITY_COMPOSE = HERE.parent.parent / "docker-compose.obs.yml"
 ENV = "prod"  # alerting.tf's local.env
+# What Synthetic Monitoring's probes publish for the checks in synthetic.tf, straight to
+# Grafana Cloud. Not all of it: the ones the alerts and dashboards may use.
+SYNTHETIC_METRICS = (
+    "probe_duration_seconds",
+    "probe_ssl_earliest_cert_expiry",
+    "probe_success",
+)
 RUNBOOKS = HERE.parent.parent / "docs" / "runbooks.md"
 
 # Panels reach their data sources through the dashboard's variables, which default to a
@@ -351,7 +359,7 @@ DASHBOARD_LINKS = {
 
 
 def check() -> int:
-    kept = kept_metrics()
+    kept = sent_metrics()
     errors: list[str] = []
     uids: dict[str, str] = {}
 
@@ -441,7 +449,7 @@ def check_promql(query: str, kept: re.Pattern) -> list[str]:
         if not code[match.end() :].lstrip().startswith('env=""'):
             problems.append(f"{metric}'s matchers must start with {ENV_MATCHER}")
         if not kept.fullmatch(metric):
-            problems.append(f"{metric} isn't in alloy/config.alloy's keep-list")
+            problems.append(f"{metric} isn't in alloy/config.alloy's keep-list or SYNTHETIC_METRICS")
     for match in re.finditer(r"(?<![\w$])([A-Za-z_][A-Za-z0-9_]*)\b(?!\s*[{(])", code):
         if kept.fullmatch(match.group(1)):
             problems.append(f"{match.group(1)} needs braces to take {ENV_MATCHER}")
@@ -537,6 +545,11 @@ def runbook_anchors(path: Path = RUNBOOKS) -> set[str]:
 def anchor(heading: str) -> str:
     """GitHub's anchor for a heading: lowercase, punctuation dropped, spaces as hyphens."""
     return re.sub(r"[^\w\- ]", "", heading.strip().lower()).replace(" ", "-")
+
+
+def sent_metrics() -> re.Pattern:
+    """The metrics that reach Grafana Cloud: those Alloy keeps, and the outside checks'."""
+    return re.compile("|".join([kept_metrics().pattern, *SYNTHETIC_METRICS]))
 
 
 def kept_metrics() -> re.Pattern:

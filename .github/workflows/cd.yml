@@ -228,9 +228,25 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.14'
-      - name: Install Ansible and its collections
+      - name: Install Ansible
+        run: pip install -r ansible/requirements.txt
+      # Read the cache from CI on main; caches saved on a release tag can't serve other releases.
+      - name: Restore Ansible collections
+        id: collections
+        uses: actions/cache/restore@v5
+        with:
+          path: ansible/collections
+          key: ansible-collections-${{ runner.os }}-${{ hashFiles('ansible/requirements.yml') }}
+      - name: Install the collections
+        if: steps.collections.outputs.cache-hit != 'true'
         run: |
-          pip install -r ansible/requirements.txt
+          for delay in 10 20; do
+            if ansible-galaxy collection install -r ansible/requirements.yml -p ansible/collections; then
+              exit 0
+            fi
+            echo "Collection install failed; retrying in ${delay}s."
+            sleep "$delay"
+          done
           ansible-galaxy collection install -r ansible/requirements.yml -p ansible/collections
       # The script reads the secrets from its environment, so they never appear in a command line.
       - name: Create docker.prod.env
