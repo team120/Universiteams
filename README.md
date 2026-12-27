@@ -320,7 +320,7 @@ make format-check
 
 The **Universiteams CI** workflow (`.github/workflows/ci.yml`) runs on every PR to `main`, on every push to `main`, and by hand from the Actions tab. Its jobs run in parallel:
 
-- `changes`: decides whether the app jobs run, with `.github/scripts/changes.sh`. It takes a few seconds, and the app jobs start when it ends.
+- `changes`: decides whether the app jobs and `ansible-lint` run, with `.github/scripts/changes.sh`.
 - `ci-scripts`: runs the tests in `.github/scripts/tests/`.
 - `test-image`: builds the image's `base` stage once, with its layers cached in the GitHub Actions cache, and uploads it as an artifact kept for one day. To re-run a test job after that, re-run all jobs.
 - `unit`: loads that image and runs the unit tests, as `make test` does, but on `docker-compose.ci.yml` where `make` uses `docker-compose.test.yml`. The two files run the same Postgres and Redis.
@@ -328,7 +328,7 @@ The **Universiteams CI** workflow (`.github/workflows/ci.yml`) runs on every PR 
 - `lint-and-format`: runs `npm run typecheck`, `npm run lint:check` and `npm run format:check` directly on the runner. The local Make targets run the same scripts in Docker.
 - `terraform`: checks both Terraform root modules, `terraform/` and `terraform/grafana/`.
 - `alloy`: checks `alloy/config.alloy`, and that the Grafana dashboards and alerts in `terraform/grafana/` query only metrics Alloy sends.
-- `ansible-lint`: lints and tests `ansible/`.
+- `ansible-lint`: lints and tests `ansible/` when a PR or push changes that directory or `.github/workflows/ci.yml`. It also runs if CI can't determine what changed. It skips on manual dispatch. Galaxy collections are cached by the pinned requirements, and installs retry on cache misses.
 
 `test-image`, `unit`, `e2e` and `lint-and-format` are the app jobs. On a PR, they're skipped when every changed file is one of these, and isn't a `.ts` or `.js` file:
 
@@ -336,7 +336,7 @@ The **Universiteams CI** workflow (`.github/workflows/ci.yml`) runs on every PR 
 - a Markdown file;
 - `docker-compose.prod.yml` or `docker-compose.obs.yml`.
 
-Any other file runs them, `.github/` included. So does every push to `main` and every manual run, and so does a PR whose files can't be listed or whose head moved while they were. The infra jobs always run. To change the list, edit `changes.sh` and its tests in `.github/scripts/tests/`.
+Any other file runs them, `.github/` included. So does every push to `main` and every manual run, and so does a PR whose files can't be listed or whose head moved while they were. Terraform and Alloy checks always run. To change the list, edit `changes.sh` and its tests in `.github/scripts/tests/`.
 
 **`CI passed` is the only required check on `main`.** It waits for every other job, fails if any of them failed or was cancelled, and counts a skipped job as passed. A new job joins it by being added to its `needs`, so jobs can be added, renamed or split without editing the `main` ruleset.
 
