@@ -161,8 +161,8 @@ admin <<< 'ALTER TABLE project RENAME COLUMN renamed_type TO type'
 apply
 
 echo "== The monitor role still reads the statistics"
-as_role monitor "$monitor_password" <<< 'SELECT count(*) > 0 FROM pg_stat_activity WHERE query IS NOT NULL' | grep -qx t ||
-  fail "monitor can't read pg_stat_activity."
+visible=$(as_role monitor "$monitor_password" <<< 'SELECT count(*) > 0 FROM pg_stat_activity WHERE query IS NOT NULL')
+[[ "$visible" == t ]] || fail "monitor can't read pg_stat_activity."
 
 echo "== The backup works, and restores on this server and on one without the role"
 in_postgres 'pg_dump --format=custom --username="$POSTGRES_USER" --dbname="$POSTGRES_DB"' > "$tmp/latest.dump"
@@ -183,10 +183,11 @@ echo "== The API is still ready, and its role can still refresh the search index
 admin <<< 'REFRESH MATERIALIZED VIEW CONCURRENTLY project_search_index'
 "${compose[@]}" exec -T app wget -q -T 5 -O - http://127.0.0.1:3000/readyz
 
-if "${compose[@]}" logs --no-color postgres | grep -q "$password"; then
-  fail "Postgres logged the role's password."
-fi
-"${compose[@]}" logs --no-color postgres | grep -q 'statement: SELECT p.id, p.name' ||
-  fail "Postgres didn't log the role's queries."
 echo
+echo "== Postgres logs the role's queries, and not its password"
+# To a file first: grep -q stops at the first match, and with pipefail the cut-off `logs`
+# would turn a match into a failure.
+"${compose[@]}" logs --no-color postgres > "$tmp/postgres.log"
+if grep -q "$password" "$tmp/postgres.log"; then fail "Postgres logged the role's password."; fi
+grep -q 'statement: SELECT p.id, p.name' "$tmp/postgres.log" || fail "Postgres didn't log the role's queries."
 echo "grafana_read works on this schema."
