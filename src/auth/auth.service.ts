@@ -160,7 +160,12 @@ export class AuthService {
   }
 
   private getDummyPasswordHash() {
-    return (this.dummyPasswordHash ??= argon2.hash(randomUUID()));
+    return (this.dummyPasswordHash ??= argon2
+      .hash(randomUUID())
+      .catch((e: Error) => {
+        this.dummyPasswordHash = undefined;
+        throw e;
+      }));
   }
 
   async resetPassword(resetPasswordDto: ResetPasswordDto) {

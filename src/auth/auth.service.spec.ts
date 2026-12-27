@@ -26,6 +26,7 @@ describe('Auth service', () => {
   };
   const revokedSessionRepo = { upsert: jest.fn(), delete: jest.fn() };
   const tokenService = {
+    generateTokens: jest.fn(),
     checkRefreshToken: jest.fn(),
     clearTokenCookies: jest.fn(),
   };
@@ -91,6 +92,31 @@ describe('Auth service', () => {
       ).rejects.toBeInstanceOf(Unauthorized);
 
       expect(verify).toHaveBeenCalledWith('dummy-hash', 'Password_1');
+    });
+
+    it('should retry creating the dummy hash after a hashing failure', async () => {
+      const password = 'Password_1';
+      const user = {
+        id: 1,
+        password: await argon2.hash(password),
+      };
+      const tokens = { accessToken: 'access', refreshToken: 'refresh' };
+      userRepo.findOne.mockResolvedValue(user);
+      const hash = jest
+        .spyOn(argon2, 'hash')
+        .mockRejectedValueOnce(new Error('Dummy hash failed'))
+        .mockResolvedValue('dummy-hash');
+      tokenService.generateTokens.mockResolvedValue(tokens);
+
+      await expect(
+        service.login({ email: 'user1@example.com', password }),
+      ).rejects.toThrow('Dummy hash failed');
+      await expect(
+        service.login({ email: 'user1@example.com', password }),
+      ).resolves.toEqual(tokens);
+
+      expect(tokenService.generateTokens).toHaveBeenCalledWith(user);
+      expect(hash).toHaveBeenCalledTimes(2);
     });
 
     it.each([
