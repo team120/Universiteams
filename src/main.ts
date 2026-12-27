@@ -7,9 +7,13 @@ import {
 import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module';
 import * as cookieParser from 'cookie-parser';
+import { routeConflictPolicy } from './utils/route-conflict.options';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule, { bufferLogs: true });
+  const app = await NestFactory.create(AppModule, {
+    bufferLogs: true,
+    routeConflictPolicy,
+  });
   app.useLogger(app.get(Logger));
   app.use(cookieParser());
 
