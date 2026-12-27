@@ -9,6 +9,11 @@ mock_provider "grafana" {
   alias = "stack"
 }
 
+mock_provider "grafana" {
+  alias  = "synthetic"
+  source = "./tests/mocks/synthetic"
+}
+
 variables {
   cloud_access_policy_token = "glc_test"
   stack_slug                = "universiteams"

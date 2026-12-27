@@ -129,6 +129,93 @@ tests:
         exp_alerts:
           - exp_labels: { env: prod, severity: critical }
 
+  # Each location checks the API every 2 minutes. These are the checks' metrics from synthetic.tf.
+  - name: the api doesn't answer from outside
+    interval: 2m
+    input_series:
+      - series: 'probe_success{env="prod", job="universiteams-api", instance="https://api.universiteams.com/readyz", probe="SaoPaulo", config_version="1"}'
+        values: "1x5 0x5 1x5"
+      - series: 'probe_success{env="prod", job="universiteams-api", instance="https://api.universiteams.com/readyz", probe="Ohio", config_version="1"}'
+        values: "1x5 0x5 1x5"
+      - series: 'probe_success{env="prod", job="universiteams-api", instance="https://api.universiteams.com/readyz", probe="Oregon", config_version="1"}'
+        values: "1x16"
+    alert_rule_test:
+      # Two of the three fail from 12m: firing 3m later.
+      - eval_time: 14m
+        alertname: API is unreachable from outside
+      - eval_time: 15m
+        alertname: API is unreachable from outside
+        exp_alerts:
+          - exp_labels: { env: prod, severity: critical }
+      # Back at 24m.
+      - eval_time: 24m
+        alertname: API is unreachable from outside
+
+  # A deploy has the API down for under a minute, so each location fails at most once, and
+  # its next check, 2 minutes later, succeeds.
+  - name: every location checks the api once during a deploy
+    interval: 1m
+    input_series:
+      - series: 'probe_success{env="prod", job="universiteams-api", probe="SaoPaulo"}'
+        values: "_ 1 _ 1 _ 1 _ 1 _ 1 _ 0 _ 1 _ 1 _ 1"
+      - series: 'probe_success{env="prod", job="universiteams-api", probe="Ohio"}'
+        values: "_ 1 _ 1 _ 1 _ 1 _ 1 _ 0 _ 1 _ 1 _ 1"
+      - series: 'probe_success{env="prod", job="universiteams-api", probe="Oregon"}'
+        values: "1 _ 1 _ 1 _ 1 _ 1 _ 1 _ 0 _ 1 _ 1 _"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: API is unreachable from outside
+      - eval_time: 14m
+        alertname: API is unreachable from outside
+      - eval_time: 16m
+        alertname: API is unreachable from outside
+
+  - name: a single location can't reach the api, and the frontend is down
+    interval: 2m
+    input_series:
+      - series: 'probe_success{env="prod", job="universiteams-api", probe="SaoPaulo"}'
+        values: "0x20"
+      - series: 'probe_success{env="prod", job="universiteams-api", probe="Ohio"}'
+        values: "1x20"
+      - series: 'probe_success{env="prod", job="universiteams-api", probe="Oregon"}'
+        values: "1x20"
+      - series: 'probe_success{env="prod", job="universiteams-frontend", probe="SaoPaulo"}'
+        values: "0x20"
+      - series: 'probe_success{env="prod", job="universiteams-frontend", probe="Ohio"}'
+        values: "0x20"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: API is unreachable from outside
+
+  # Like the backups below, these start on 2026-12-01 (1796083200).
+  - name: a certificate that Traefik didn't renew
+    interval: 2m
+    start_timestamp: 1796083200
+    input_series:
+      - series: 'probe_ssl_earliest_cert_expiry{env="prod", job="universiteams-api", probe="SaoPaulo"}'
+        values: "1797206400x60" # 13 days after the start
+      - series: 'probe_ssl_earliest_cert_expiry{env="prod", job="universiteams-api", probe="Ohio"}'
+        values: "1797206400x60"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: API certificate expires soon
+      - eval_time: 90m
+        alertname: API certificate expires soon
+        exp_alerts:
+          - exp_labels: { env: prod, severity: critical }
+
+  - name: a certificate with time left, and the frontend's with less
+    interval: 2m
+    start_timestamp: 1796083200
+    input_series:
+      - series: 'probe_ssl_earliest_cert_expiry{env="prod", job="universiteams-api", probe="SaoPaulo"}'
+        values: "1797811200x60" # 20 days after the start
+      - series: 'probe_ssl_earliest_cert_expiry{env="prod", job="universiteams-frontend", probe="SaoPaulo"}'
+        values: "1796515200x60" # 5 days
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: API certificate expires soon
+
   - name: postgres goes down
     interval: 1m
     input_series:

@@ -15,6 +15,22 @@
     "summary": "The API's container isn't running, or crashes on every start: it was up in {{ humanizePercentage $values.A.Value }} of the last 5 minutes' checks.",
     "runbook": "api-is-down"
   },
+  "api-unreachable": {
+    "title": "API is unreachable from outside",
+    "severity": "critical",
+    "expr": "count(max by (probe) (probe_success{env=\"$env\", job=\"universiteams-api\"}) == 0) >= 2",
+    "for": "3m",
+    "summary": "{{ $values.A.Value }} of the 3 outside locations get no 200 from https://api.universiteams.com/readyz.",
+    "runbook": "api-is-unreachable-from-outside"
+  },
+  "api-certificate-expiring": {
+    "title": "API certificate expires soon",
+    "severity": "critical",
+    "expr": "min(probe_ssl_earliest_cert_expiry{env=\"$env\", job=\"universiteams-api\"}) - time() < 1209600",
+    "for": "1h",
+    "summary": "api.universiteams.com's certificate expires in {{ humanizeDuration $values.A.Value }}. Traefik should have renewed it 30 days before.",
+    "runbook": "api-certificate-expires-soon"
+  },
   "postgres-down": {
     "title": "Postgres is down",
     "severity": "critical",
