@@ -239,7 +239,15 @@ jobs:
           key: ansible-collections-${{ runner.os }}-${{ hashFiles('ansible/requirements.yml') }}
       - name: Install the collections
         if: steps.collections.outputs.cache-hit != 'true'
-        run: ansible-galaxy collection install -r ansible/requirements.yml -p ansible/collections
+        run: |
+          for delay in 10 20; do
+            if ansible-galaxy collection install -r ansible/requirements.yml -p ansible/collections; then
+              exit 0
+            fi
+            echo "Collection install failed; retrying in ${delay}s."
+            sleep "$delay"
+          done
+          ansible-galaxy collection install -r ansible/requirements.yml -p ansible/collections
       # The script reads the secrets from its environment, so they never appear in a command line.
       - name: Create docker.prod.env
         env:
