@@ -24,14 +24,12 @@ export class Interest {
 
   @ManyToMany(() => Project, (project) => project.interests, {
     nullable: true,
-    cascade: ['insert', 'update'],
     onUpdate: 'CASCADE',
   })
   projects: Project[];
 
   @ManyToMany(() => User, (user) => user.interests, {
     nullable: true,
-    cascade: ['insert', 'update'],
     onUpdate: 'CASCADE',
   })
   users: User[];

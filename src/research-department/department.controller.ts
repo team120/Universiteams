@@ -34,7 +34,9 @@ export class ResearchDepartmentController {
   @UseGuards(...IsAdminGuard)
   @ApiCookieAuth()
   @Post()
-  async create(@Body() departmentDto: ResearchDepartmentCreateDto) {
+  async create(
+    @Body(AppValidationPipe) departmentDto: ResearchDepartmentCreateDto,
+  ) {
     return this.departmentService.create(departmentDto);
   }
   @UseGuards(...IsAdminGuard)
@@ -48,7 +50,7 @@ export class ResearchDepartmentController {
   @Put(':id')
   async update(
     @Param('id', ParseIntPipe) id: number,
-    @Body() departmentDto: ResearchDepartmentUpdateDto,
+    @Body(AppValidationPipe) departmentDto: ResearchDepartmentUpdateDto,
   ) {
     return this.departmentService.update(id, departmentDto);
   }

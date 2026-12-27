@@ -34,7 +34,7 @@ export class FacilityController {
   @UseGuards(...IsAdminGuard)
   @ApiCookieAuth()
   @Post()
-  async create(@Body() facility: FacilityCreateDto) {
+  async create(@Body(AppValidationPipe) facility: FacilityCreateDto) {
     return this.facilityService.create(facility);
   }
   @UseGuards(...IsAdminGuard)
@@ -48,7 +48,7 @@ export class FacilityController {
   @Put(':id')
   async update(
     @Param('id', ParseIntPipe) id: number,
-    @Body() facility: FacilityUpdateDto,
+    @Body(AppValidationPipe) facility: FacilityUpdateDto,
   ) {
     return this.facilityService.update(id, facility);
   }

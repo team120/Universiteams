@@ -61,9 +61,9 @@ describe('Email processor', () => {
           expect(err.message).toBe('Queue error');
         });
 
-      expect(emailSendersMock[0].sendMail).toBeCalledTimes(1);
-      expect(emailSendersMock[1].sendMail).toBeCalledTimes(0);
-      expect(emailSendersMock[2].sendMail).toBeCalledTimes(0);
+      expect(emailSendersMock[0].sendMail).toHaveBeenCalledTimes(1);
+      expect(emailSendersMock[1].sendMail).toHaveBeenCalledTimes(0);
+      expect(emailSendersMock[2].sendMail).toHaveBeenCalledTimes(0);
       expect.assertions(5);
     });
   });
@@ -88,9 +88,9 @@ describe('Email processor', () => {
 
         await service.sendVerificationEmail({ data: { ...user } } as Job<User>);
 
-        expect(emailSendersMock[0].sendMail).toBeCalledTimes(1);
-        expect(emailSendersMock[1].sendMail).toBeCalledTimes(0);
-        expect(emailSendersMock[2].sendMail).toBeCalledTimes(0);
+        expect(emailSendersMock[0].sendMail).toHaveBeenCalledTimes(1);
+        expect(emailSendersMock[1].sendMail).toHaveBeenCalledTimes(0);
+        expect(emailSendersMock[2].sendMail).toHaveBeenCalledTimes(0);
       });
     });
   });
@@ -103,7 +103,7 @@ describe('Email processor', () => {
         data: { project: { id: 1, name: 'Universiteams' }, user: { ...user } },
       } as Job<EnrollmentInvitationNotifyEmailData>);
 
-      expect(emailSendersMock[0].sendMail).toBeCalledTimes(1);
+      expect(emailSendersMock[0].sendMail).toHaveBeenCalledTimes(1);
       const message = emailSendersMock[0].sendMail.mock.calls[0][0];
       expect(message.to).toEqual([
         { email: 'user1@example.com', name: 'Juan Acha' },

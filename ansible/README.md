@@ -5,7 +5,7 @@ Terraform creates the production VM ([`../terraform/README.md`](../terraform/REA
 | Playbook | What it does | Run it |
 | :------- | :----------- | :----- |
 | `host.yml` | Formats the data volume if it's blank and mounts it at `/srv/data`; installs the pinned Docker Engine; rotates container logs; allows only key-based SSH; turns on unattended upgrades; installs the OCI CLI the backups upload with | `make host`, once per new instance and after changing `host.yml` or a setting it uses in `group_vars/all.yml`. A second run changes nothing. |
-| `deploy.yml` | Copies the compose file, the Traefik and Alloy configurations, `docker.prod.env` and `alloy.env` to `/opt/universiteams` and installs the nightly backup (below), then starts one version of the API, waits until every service is running, and creates or updates the Postgres role Alloy signs in as | Only by the CD workflow: on each release tag, or by hand to roll back (below). It refuses to run anywhere else. |
+| `deploy.yml` | Copies the compose file, the Traefik and Alloy configurations, `docker.prod.env` and `alloy.env` to `/opt/universiteams` and installs the nightly backup (below), then starts one digest-pinned API image, waits until every service is running, and creates or updates the Postgres role Alloy signs in as | Only by the CD workflow: on each release tag, or by hand to roll back (below). It refuses to run anywhere else. |
 | `reset-db.yml` | Replaces the database with a newly seeded one, keeping the current one as `previous`. It refuses once anyone has signed up | `make reset-db`, after a seed change, while production holds only seed data (see [Reset the database to the seed](#reset-the-database-to-the-seed)) |
 
 Settings shared by all of them are in `group_vars/all.yml`.
@@ -61,7 +61,7 @@ Docker is held at the versions in `group_vars/all.yml`. To upgrade it, change th
 
 ## Deploy
 
-Only the **Universiteams CD** workflow deploys, so deploys never overlap and always run the reviewed workflow. It deploys each stable release tag (`v1.9.0`) once its image is published. `deploy.yml` refuses to run outside GitHub Actions, and refuses a version older than the deployed one unless it's a rollback (below), so a release whose build finished late can't replace a newer one. The **production** environment needs these secrets:
+Only the **Universiteams CD** workflow deploys, so deploys never overlap and always run the reviewed workflow. It deploys each stable release by the digest recorded by the successful main run (or the tag run for an off-main release), not by trusting the mutable version tag. `deploy.yml` refuses to run outside GitHub Actions, and refuses a version older than the deployed one unless it's a rollback (below), so a release whose build finished late can't replace a newer one. The **production** environment needs these secrets:
 
 | Secret | Value |
 | :----- | :---- |
@@ -80,7 +80,7 @@ Postgres sets its user and password only when it creates the database, the first
 
 `create-env-file.sh` writes each value in single quotes, which Compose reads literally, so a `$` or a `#` in a secret is safe. A value can't contain a single quote, a backslash or a line break: the script rejects it.
 
-The deploy pulls only images the host doesn't have yet: the new version of the API, and Traefik, Postgres, Redis and Alloy on the first deploy. Their tags are pinned in `docker-compose.prod.yml`; to upgrade one, change its tag and deploy. Containers whose configuration didn't change keep running. Alloy restarts when `alloy/config.alloy` changed, since Compose doesn't see a change to a mounted file.
+The deploy pulls only images the host doesn't have yet: the API's exact `tag@sha256:digest`, and Traefik, Postgres, Redis and Alloy on the first deploy. A retagged local image cannot satisfy the API's digest reference. The other services' tags are pinned in `docker-compose.prod.yml`; to upgrade one, change its tag and deploy. Containers whose configuration didn't change keep running. Alloy restarts when `alloy/config.alloy` changed, since Compose doesn't see a change to a mounted file.
 
 After the stack is up, the deploy creates the `monitor` role, or sets its password, with [`alloy/monitor-role.sql`](../alloy/monitor-role.sql). The password reaches `psql` on its input, never on a command line.
 
@@ -88,7 +88,7 @@ A new Postgres major is the exception. Postgres keeps each major's data in its o
 
 ### Roll back
 
-Actions → **Universiteams CD** → **Run workflow**. Under *Use workflow from*, pick the current release tag; under *version*, enter the version to go back to, such as `1.8.1`. CD then deploys that published image without building it, with the current release's compose file and playbook. The **production** environment accepts only release tags, so a run from a branch doesn't deploy.
+Actions → **Universiteams CD** → **Run workflow**. Under *Use workflow from*, pick the current release tag; under *version*, enter the version to go back to, such as `1.8.1`. CD finds that version's successful release run and deploys the digest its `image-digest` artifact recorded, with the current release's compose file and playbook. It does not resolve the mutable version tag. The artifact is retained for 90 days; a release from before digest recording or one older than 90 days can't be rolled back by digest, so release a fix instead. The **production** environment accepts only release tags, so a run from a branch doesn't deploy.
 
 The same run with the current version redeploys it, for example after changing a secret.
 

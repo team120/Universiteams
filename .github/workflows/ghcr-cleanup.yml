@@ -2,7 +2,7 @@ name: Universiteams GHCR cleanup
 
 # Deletes old images from ghcr.io/team120/universiteams-api (README, "Building images"):
 # - Keeps every image tagged with a version (1.9.0, 1.9.0-rc.1) or latest, whatever its age:
-#   rollbacks need them. Such an image keeps its sha-<commit> tag too.
+#   rollbacks need the recorded digest, not the mutable sha-<commit> tag.
 # - Deletes images tagged only sha-<commit> that are older than 30 days, with their platform
 #   images, attestations and signatures.
 #

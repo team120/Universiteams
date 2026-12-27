@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Universiteams API: a platform for university research projects. Students and teachers publish projects; others browse them and request to join. NestJS 10, TypeORM, Postgres, Redis (Bull queues), Docker. The frontend lives in [team120/Universiteams-front](https://github.com/team120/Universiteams-front).
+Universiteams API: a platform for university research projects. Students and teachers publish projects; others browse them and request to join. NestJS 12, TypeORM, Postgres, Redis (Bull queues), Docker. The frontend lives in [team120/Universiteams-front](https://github.com/team120/Universiteams-front).
 
 ## Running checks
 
