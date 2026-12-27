@@ -49,7 +49,7 @@ What we need:
 
 **Harder**
 
-- CI and CD still build separately: CI runs the unit and E2E tests on the `base` stage, while CD builds `prod` for both platforms. So CI's pass vouches for the commit, not for the published image, and arm64 runs no tests.
+- CI and CD still build separately: CI runs the unit and E2E tests on the `base` stage, while CD builds `prod` for both platforms. So CI's pass vouches for the commit, not for the published image, and arm64 runs no tests. (Since 2026-12-27, CI's `boot` job also builds `prod` for arm64 and checks that it starts, but that's still not the published image.)
 - Each successful build on `main` adds an image of about 105 MB to GHCR. That's free for a public package. The weekly cleanup lists sha-only images older than 30 days, and deletes them only when `GHCR_CLEANUP_DELETE` is enabled ([#365](https://github.com/team120/Universiteams/issues/365)).
 - A release on `main` waits for a passing CI check and the published image, usually a few minutes after the tag. If the tag's run fails or times out, re-run it after fixing the failed step or making the image available.
 - Tags off `main`, which only admins and the release App can create, still rebuild. They should be rare.
