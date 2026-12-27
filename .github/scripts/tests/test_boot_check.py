@@ -97,7 +97,7 @@ class BootCheckTest(unittest.TestCase):
         self.assert_fails(self.check(state=["running 1 healthy"]), "The API stopped while starting")
 
     def test_fails_when_the_container_cannot_be_inspected(self):
-        self.assert_fails(self.check(state=[""]), "The API stopped while starting (unknown")
+        self.assert_fails(self.check(state=[""]), "The API stopped while starting (state: unknown")
 
     def test_fails_after_the_timeout_with_the_last_answer(self):
         result = self.check(ready=["503"], timeout=1)

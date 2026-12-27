@@ -41,7 +41,7 @@ while true; do
   state=$(docker inspect --format '{{.State.Status}} {{.RestartCount}} {{.State.Health.Status}}' "$app")
   read -r status restarts health <<< "$state"
   if [[ "$status" != running || "$restarts" != 0 ]]; then
-    fail "The API stopped while starting (${status:-unknown}, ${restarts:-unknown} restarts). Its logs are above."
+    fail "The API stopped while starting (state: ${status:-unknown}, restarts: ${restarts:-unknown}). Its logs are above."
   fi
 
   if [[ "$ready" == true && "$health" == healthy ]]; then
