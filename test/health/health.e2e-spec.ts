@@ -7,6 +7,7 @@ import { DataSource } from 'typeorm';
 import { emailQueueProcessor } from '../../src/email/email.processor';
 import { HealthModule } from '../../src/health/health.module';
 import { commonImportsArray } from '../utils/common-imports.e2e';
+import { routeConflictPolicy } from '../../src/utils/route-conflict.options';
 
 describe('Health (e2e)', () => {
   let app: INestApplication;
@@ -16,7 +17,10 @@ describe('Health (e2e)', () => {
       imports: [...commonImportsArray, HealthModule],
     }).compile();
 
-    app = moduleFixture.createNestApplication({ logger: false });
+    app = moduleFixture.createNestApplication({
+      logger: false,
+      routeConflictPolicy,
+    });
     await app.init();
   });
 

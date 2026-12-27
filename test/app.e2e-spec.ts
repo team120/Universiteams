@@ -3,6 +3,7 @@ import { INestApplication } from '@nestjs/common';
 import * as request from 'supertest';
 import { commonImportsArray } from './utils/common-imports.e2e';
 import { AppController } from '../src/app.controller';
+import { routeConflictPolicy } from '../src/utils/route-conflict.options';
 
 describe('AppController (e2e)', () => {
   let app: INestApplication;
@@ -13,7 +14,7 @@ describe('AppController (e2e)', () => {
       controllers: [AppController],
     }).compile();
 
-    app = moduleFixture.createNestApplication();
+    app = moduleFixture.createNestApplication({ routeConflictPolicy });
     await app.init();
   });
 

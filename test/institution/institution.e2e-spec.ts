@@ -5,6 +5,7 @@ import { InstitutionE2EModule } from './institution.e2e.module';
 import * as request from 'supertest';
 import { institutions } from './institution.snapshot';
 import { DataSource } from 'typeorm';
+import { routeConflictPolicy } from '../../src/utils/route-conflict.options';
 
 // The API doesn't order institutions or their relations, so compare by id
 const sortById = (value: unknown): unknown => {
@@ -31,7 +32,7 @@ describe('Institution Actions (e2e)', () => {
       imports: [InstitutionE2EModule],
     }).compile();
 
-    app = moduleFixture.createNestApplication();
+    app = moduleFixture.createNestApplication({ routeConflictPolicy });
     app.use(cookieParser());
     await app.init();
 

@@ -12,7 +12,7 @@ services:
       - ./test:/home/node/app/test
     ports:
       # Only for local debugging purposes
-      - 9228:9229
+      - 127.0.0.1:9228:9229
     # The tests start once Postgres accepts connections and Redis answers.
     depends_on:
       postgrestest:
@@ -24,7 +24,7 @@ services:
     env_file:
       - docker.test.env
     ports:
-      - 5432
+      - 127.0.0.1::5432
     # Over TCP: during initdb, Postgres listens only on its Unix socket and then restarts.
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready --quiet --host=127.0.0.1 --username="$$POSTGRES_USER" --dbname="$$POSTGRES_DB"']
@@ -35,7 +35,7 @@ services:
     # The same Redis as docker-compose.prod.yml.
     image: redis:8.8.5-alpine
     ports:
-      - 6379
+      - 127.0.0.1::6379
     healthcheck:
       test: ['CMD', 'redis-cli', 'ping']
       interval: 2s

@@ -8,6 +8,7 @@ import { CurrentDateServiceMock } from '../utils/current-date.mock';
 import {
   BadRequest,
   DbException,
+  Forbidden,
   NotFound,
 } from '../utils/exceptions/exceptions';
 import { SerializationModule } from '../utils/serialization/serialization.module';
@@ -70,12 +71,15 @@ describe('ProjectService', () => {
       connection: { createQueryRunner: jest.fn(() => queryRunnerMock) },
     },
   };
-  // isUserAdmin finds an admin enrollment through a query builder
+  // Manager enrollment lookup selects its id and role through a query builder
   const adminQueryBuilderMock = {
     select: jest.fn().mockReturnThis(),
     where: jest.fn().mockReturnThis(),
     andWhere: jest.fn().mockReturnThis(),
-    getOne: jest.fn(),
+    getOne: jest.fn().mockResolvedValue({
+      id: 99,
+      role: ProjectRole.Leader,
+    }),
   };
   const enrollmentRepositoryMock = {
     find: jest.fn(),
@@ -137,7 +141,9 @@ describe('ProjectService', () => {
     Object.values(managerMock).forEach((mock) => mock.mockReset());
     projectRepositoryMock.findOne.mockReset();
     projectRepositoryMock.save.mockReset();
-    adminQueryBuilderMock.getOne.mockReset();
+    adminQueryBuilderMock.getOne
+      .mockReset()
+      .mockResolvedValue({ id: 99, role: ProjectRole.Leader });
     enrollmentRepositoryMock.find.mockReset();
     enrollmentRepositoryMock.findOne.mockReset();
   });
@@ -320,7 +326,10 @@ describe('ProjectService', () => {
 
     beforeEach(() => {
       projectRepositoryMock.findOne.mockResolvedValue({ id: 1 });
-      adminQueryBuilderMock.getOne.mockResolvedValue({ id: 99 });
+      adminQueryBuilderMock.getOne.mockResolvedValue({
+        id: 99,
+        role: ProjectRole.Leader,
+      });
       managerMock.update.mockResolvedValue({ affected: 0 });
       managerMock.delete.mockResolvedValue({ affected: 0 });
     });
@@ -392,7 +401,10 @@ describe('ProjectService', () => {
     it('should lock the invited user so concurrent invitations run one at a time', async () => {
       const currentUser = { id: 2 } as never;
       projectRepositoryMock.findOne.mockResolvedValue({ id: 1, name: 'P' });
-      adminQueryBuilderMock.getOne.mockResolvedValue({ id: 99 });
+      adminQueryBuilderMock.getOne.mockResolvedValue({
+        id: 99,
+        role: ProjectRole.Leader,
+      });
       managerMock.findOne.mockResolvedValue(null);
 
       await service
@@ -435,7 +447,10 @@ describe('ProjectService', () => {
 
     describe('when the current user is an admin', () => {
       it('should find only pending and declined invitations', async () => {
-        adminQueryBuilderMock.getOne.mockResolvedValue({ id: 99 });
+        adminQueryBuilderMock.getOne.mockResolvedValue({
+          id: 99,
+          role: ProjectRole.Leader,
+        });
         enrollmentRepositoryMock.find.mockResolvedValue([]);
 
         await service.getEnrollInvitations(1, currentUser);
@@ -482,7 +497,10 @@ describe('ProjectService', () => {
     const currentUser = { id: 2 } as never;
     beforeEach(() => {
       projectRepositoryMock.findOne.mockResolvedValue({ id: 1 });
-      adminQueryBuilderMock.getOne.mockResolvedValue({ id: 99 });
+      adminQueryBuilderMock.getOne.mockResolvedValue({
+        id: 99,
+        role: ProjectRole.Leader,
+      });
       managerMock.update.mockResolvedValue({ affected: 1 });
     });
 
@@ -562,9 +580,144 @@ describe('ProjectService', () => {
 
     beforeEach(() => {
       projectRepositoryMock.findOne.mockResolvedValue({ id: 1 });
-      adminQueryBuilderMock.getOne.mockResolvedValue({ id: 99 });
+      adminQueryBuilderMock.getOne.mockResolvedValue({
+        id: 99,
+        role: ProjectRole.Leader,
+      });
       managerMock.update.mockResolvedValue({ affected: 1 });
       managerMock.delete.mockResolvedValue({ affected: 1 });
+    });
+
+    it.each([
+      ['kick', 'self', ProjectRole.Admin, ProjectRole.Member, undefined],
+      [
+        'change role',
+        'self',
+        ProjectRole.Admin,
+        ProjectRole.Member,
+        ProjectRole.Leader,
+      ],
+      ['kick', 'leader', ProjectRole.Admin, ProjectRole.Leader, undefined],
+      [
+        'change role',
+        'leader',
+        ProjectRole.Admin,
+        ProjectRole.Leader,
+        ProjectRole.Member,
+      ],
+      [
+        'kick',
+        'another admin',
+        ProjectRole.Admin,
+        ProjectRole.Admin,
+        undefined,
+      ],
+      [
+        'change role',
+        'another admin',
+        ProjectRole.Admin,
+        ProjectRole.Admin,
+        ProjectRole.Member,
+      ],
+      [
+        'grant Leader',
+        'a member',
+        ProjectRole.Admin,
+        ProjectRole.Member,
+        ProjectRole.Leader,
+      ],
+    ])(
+      'should forbid an Admin from %s for %s',
+      async (action, target, callerRole, targetRole, newRole) => {
+        const callerId = 7;
+        const targetId = target === 'self' ? callerId : 8;
+        const admin = { id: callerId } as never;
+        adminQueryBuilderMock.getOne.mockResolvedValue({
+          id: 99,
+          role: callerRole,
+        });
+        managerMock.findOne.mockImplementation(async (entity: unknown) =>
+          entity === User
+            ? { id: targetId }
+            : {
+                id: 10,
+                role: targetRole,
+                requestState: RequestState.Accepted,
+                senderId: null,
+              },
+        );
+
+        const change =
+          action === 'kick'
+            ? service.kickUser(1, targetId, admin, {})
+            : service.changeUserRole(1, targetId, admin, {
+                role: newRole ?? ProjectRole.Member,
+              });
+
+        await expect(change).rejects.toBeInstanceOf(Forbidden);
+        expect(managerMock.update).not.toHaveBeenCalled();
+        expect(managerMock.decrement).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      ['kick an Admin', ProjectRole.Admin, undefined],
+      ['grant Admin to a Member', ProjectRole.Member, ProjectRole.Admin],
+    ])('should let the Leader %s', async (action, targetRole, newRole) => {
+      const leader = { id: 2 } as never;
+      adminQueryBuilderMock.getOne.mockResolvedValue({
+        id: 99,
+        role: ProjectRole.Leader,
+      });
+      managerMock.findOne.mockImplementation(async (entity: unknown) =>
+        entity === User
+          ? { id: 8 }
+          : {
+              id: 10,
+              role: targetRole,
+              requestState: RequestState.Accepted,
+              senderId: null,
+            },
+      );
+
+      const change =
+        action === 'kick an Admin'
+          ? service.kickUser(1, 8, leader, {})
+          : service.changeUserRole(1, 8, leader, {
+              role: newRole ?? ProjectRole.Member,
+            });
+
+      await expect(change).resolves.toBeUndefined();
+      expect(managerMock.update).toHaveBeenCalledWith(
+        Enrollment,
+        { id: 10, requestState: RequestState.Accepted },
+        action === 'kick an Admin'
+          ? { requestState: RequestState.Kicked, adminMessage: undefined }
+          : { role: ProjectRole.Admin },
+      );
+    });
+
+    it('should forbid the Leader from granting Leader to a Member', async () => {
+      const leader = { id: 2 } as never;
+      adminQueryBuilderMock.getOne.mockResolvedValue({
+        id: 99,
+        role: ProjectRole.Leader,
+      });
+      managerMock.findOne.mockImplementation(async (entity: unknown) =>
+        entity === User
+          ? { id: 8 }
+          : {
+              id: 10,
+              role: ProjectRole.Member,
+              requestState: RequestState.Accepted,
+              senderId: null,
+            },
+      );
+
+      await expect(
+        service.changeUserRole(1, 8, leader, { role: ProjectRole.Leader }),
+      ).rejects.toBeInstanceOf(Forbidden);
+      expect(managerMock.update).not.toHaveBeenCalled();
     });
 
     it.each([
@@ -640,7 +793,21 @@ describe('ProjectService', () => {
             lock: { mode: 'pessimistic_write' },
           }),
         ]);
-        expect(enrollmentCall[0]).toBe(Enrollment);
+        expect(enrollmentCall).toEqual([
+          Enrollment,
+          expect.objectContaining({
+            where: {
+              project: { id: 1 },
+              user: { id: 8 },
+            },
+            select: {
+              id: true,
+              requestState: true,
+              senderId: true,
+              role: true,
+            },
+          }),
+        ]);
       },
     );
   });

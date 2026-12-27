@@ -4,7 +4,7 @@ Each JSON file here is a dashboard in the Grafana Cloud stack's **Universiteams*
 
 | File | Dashboard | Source |
 | :--- | :-------- | :----- |
-| `overview.json` | **Universiteams overview**: start here. Requests, errors and latency at Traefik; Postgres and Redis up; backup age; CPU and memory per service; disk usage; restarts; warnings and errors from the logs | Written for this project |
+| `overview.json` | **Universiteams overview**: start here. Requests, errors and latency at Traefik; Postgres and Redis up; backup age; uptime, response time and certificate as the outside checks see them; CPU and memory per service; disk usage; restarts; warnings and errors from the logs | Written for this project |
 | `host.json` | Host: CPU, load, memory, disk I/O and space | The node exporter's mixin ([prometheus/node_exporter](https://github.com/prometheus/node_exporter/tree/master/docs/node-mixin)), as rendered by [monitoring-mixins/website](https://github.com/monitoring-mixins/website). Apache-2.0 |
 | `containers.json` | Containers: CPU, memory, network and disk I/O per container | Grafana's Docker mixin ([grafana/jsonnet-libs](https://github.com/grafana/jsonnet-libs/tree/master/docker-mixin)). Apache-2.0 |
 | `postgres.json` | Postgres: transactions, rows, buffers, cache hits, connections | The exporter's mixin ([prometheus-community/postgres_exporter](https://github.com/prometheus-community/postgres_exporter/tree/master/postgres_mixin)). Apache-2.0 |
@@ -45,6 +45,6 @@ To update one, set a newer commit in `UPSTREAMS` in `dashboards.py`, run `make d
 4. `make dashboards-check`. CI runs it too.
 5. After the merge, `terraform apply` in `terraform/grafana` (see [its README](../README.md#5-plan-and-apply)).
 
-`make dashboards-check` checks the points in step 3, that each panel has a size and fits the 24-column grid (Grafana's dashboard API rejects the dashboard otherwise, but only at `terraform apply`), and that [`alloy/config.alloy`](../../../alloy/config.alloy)'s keep-list has every metric the dashboards query. Alloy drops the rest before it leaves the host, so a panel on one stays empty. To chart a new metric, add it to the keep-list: it reaches production with the next release, while `terraform apply` updates the dashboards at once, so the panel stays empty until that release is deployed.
+`make dashboards-check` checks the points in step 3, that each panel has a size and fits the 24-column grid (Grafana's dashboard API rejects the dashboard otherwise, but only at `terraform apply`), and that [`alloy/config.alloy`](../../../alloy/config.alloy)'s keep-list has every metric the dashboards query, apart from the outside checks' (`SYNTHETIC_METRICS` in `dashboards.py`), which don't go through Alloy. Alloy drops the rest before it leaves the host, so a panel on one stays empty. To chart a new metric, add it to the keep-list: it reaches production with the next release, while `terraform apply` updates the dashboards at once, so the panel stays empty until that release is deployed.
 
-Locally the **Last backup** and **Disk usage** panels stay empty: no backup runs on your machine, and Docker Desktop's VM has no `/` or `/srv/data` disk.
+Locally the **Last backup**, **Disk usage** and **From outside** panels stay empty: no backup runs on your machine, Docker Desktop's VM has no `/` or `/srv/data` disk, and the outside checks only call production.

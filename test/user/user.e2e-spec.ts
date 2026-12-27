@@ -8,6 +8,7 @@ import {
   RequestState,
 } from '../../src/enrollment/enrollment.entity';
 import { Project } from '../../src/project/project.entity';
+import { routeConflictPolicy } from '../../src/utils/route-conflict.options';
 
 // User 8 has no enrollment in project 1 in the seed data
 const userId = 8;
@@ -22,7 +23,7 @@ describe('User Actions (e2e)', () => {
       imports: [UserE2EModule],
     }).compile();
 
-    app = moduleFixture.createNestApplication();
+    app = moduleFixture.createNestApplication({ routeConflictPolicy });
     await app.init();
 
     conn = app.get(DataSource);
