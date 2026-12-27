@@ -91,13 +91,13 @@ terraform init -backend-config=backend.hcl
 terraform plan
 ```
 
-On a new stack, the first plan adds 29 resources:
+On a new stack, the first plan adds 30 resources:
 
 - `grafana_cloud_access_policy.alloy`, with the scopes `metrics:write` and `logs:write` on the stack's realm, and its token;
 - Terraform's service account in the stack, and its token;
 - the **Universiteams** folder and its six dashboards;
 - the three contact points and the notification policy;
-- the 14 alert rules.
+- the 15 alert rules.
 
 Later plans add, change or delete only what differs from the stack. Then:
 

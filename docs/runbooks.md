@@ -22,6 +22,16 @@ When the trouble started with a deploy, roll back first and investigate after ([
 2. If the host answers, check Alloy: `dc ps alloy` and `dc logs --since 30m alloy`. A `401` or `403` means Grafana Cloud refuses its token. Rotate it as [`terraform/grafana/README.md`](../terraform/grafana/README.md#day-2) says.
 3. Start it again with `dc up -d alloy`.
 
+## API is down
+
+**Critical.** In the last 5 minutes, the API's container was running in less than half of the metrics scrapes, and it stayed that way for 2 minutes. It's stopped, missing, or crashing on every start. Traefik has no route to a stopped container and answers 404, so [API answers with server errors](#api-answers-with-server-errors) stays quiet.
+
+1. `dc ps -a app` shows its state: `Restarting` is a crash loop, `Exited` a container that stopped for good.
+2. `dc logs --since 30m app` shows why it stopped. In Explore, that's `{env="prod", service="app"}`.
+3. If it started with a deploy, roll back ([`ansible/README.md`](../ansible/README.md#roll-back)). Otherwise fix the cause and start it with `dc up -d app`.
+
+A deploy leaves the API down for less than a minute, which doesn't fire this alert. The alert sees only whether the container runs: an API that runs but doesn't answer, or a DNS or certificate failure, needs a check from outside ([#319](https://github.com/team120/Universiteams/issues/319)).
+
 ## Postgres is down
 
 **Critical.** Alloy's Postgres exporter can't connect to the database.
@@ -91,6 +101,8 @@ The overview's **Memory by service** shows which service is growing, as does `do
 **Warning.** A service's container stopped and Docker started it again. A replacement container from a deploy doesn't count as a restart. When every service restarts at once, check whether the host rebooted: unattended upgrades reboot it at 09:00 UTC when an update needs it.
 
 `dc logs --since 30m <service>` shows why it stopped. A process the kernel killed for memory also fires [A container ran out of memory](#a-container-ran-out-of-memory). If it keeps restarting after a deploy, roll back.
+
+A container that dies within seconds of each start is rarely running when Alloy scrapes, once a minute, so this alert can miss the crash loop. The alerts for that are [API is down](#api-is-down), [Postgres is down](#postgres-is-down), [Redis is down](#redis-is-down), [A metrics source is down](#a-metrics-source-is-down) for Traefik, and [Production sends no telemetry](#production-sends-no-telemetry) for Alloy.
 
 ## A container ran out of memory
 

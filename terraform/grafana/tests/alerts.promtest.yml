@@ -30,6 +30,105 @@ tests:
       - eval_time: 60m
         alertname: No backup in 26 hours
 
+  # Production on 2026-12-27: each container lived about 2 seconds, so in 73 minutes a single
+  # scrape found one running.
+  - name: the api crashes on every start
+    interval: 1m
+    input_series:
+      - series: 'up{env="prod", job="integrations/cadvisor"}'
+        values: "1x100"
+      - series: 'container_start_time_seconds{env="prod", service="app", id="/system.slice/docker-a.scope"}'
+        values: "100x10 stale"
+      - series: 'container_start_time_seconds{env="prod", service="app", id="/system.slice/docker-b.scope"}'
+        values: "_x55 3400 stale"
+      - series: 'container_start_time_seconds{env="prod", service="app", id="/system.slice/docker-c.scope"}'
+        values: "_x83 5000x16"
+    alert_rule_test:
+      # The first missed scrape is at 11m: below half from 13m, firing 2m later.
+      - eval_time: 14m
+        alertname: API is down
+      - eval_time: 15m
+        alertname: API is down
+        exp_alerts:
+          - exp_labels: { env: prod, severity: critical }
+      # The one scrape that finds it running, at 56m, doesn't resolve the alert.
+      - eval_time: 56m
+        alertname: API is down
+        exp_alerts:
+          - exp_labels: { env: prod, severity: critical }
+      # Why this alert exists: these don't see the crash loop.
+      - eval_time: 58m
+        alertname: A container restarted
+      - eval_time: 58m
+        alertname: A metrics source is down
+      # Running since 84m: resolved once 3 of the last 5 scrapes find it.
+      - eval_time: 86m
+        alertname: API is down
+
+  - name: the api was never there
+    interval: 1m
+    input_series:
+      - series: 'up{env="prod", job="integrations/cadvisor"}'
+        values: "1x20"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: API is down
+        exp_alerts:
+          - exp_labels: { env: prod, severity: critical }
+
+  # A deploy has the API down for under a minute, so a scrape or two miss it.
+  - name: a deploy replaces the api
+    interval: 1m
+    input_series:
+      - series: 'up{env="prod", job="integrations/cadvisor"}'
+        values: "1x30"
+      - series: 'container_start_time_seconds{env="prod", service="app", id="/system.slice/docker-a.scope"}'
+        values: "100x10 stale"
+      - series: 'container_start_time_seconds{env="prod", service="app", id="/system.slice/docker-b.scope"}'
+        values: "_x12 700x17"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: API is down
+      - eval_time: 14m
+        alertname: API is down
+      - eval_time: 16m
+        alertname: API is down
+
+  # Missing metrics have alerts of their own.
+  - name: cadvisor stops, so nothing says whether the api runs
+    interval: 1m
+    input_series:
+      - series: 'up{env="prod", job="integrations/cadvisor"}'
+        values: "1x10 0x30"
+      - series: 'container_start_time_seconds{env="prod", service="app", id="/system.slice/docker-a.scope"}'
+        values: "100x10 stale"
+    alert_rule_test:
+      - eval_time: 13m
+        alertname: API is down
+      - eval_time: 30m
+        alertname: API is down
+      - eval_time: 30m
+        alertname: A metrics source is down
+        exp_alerts:
+          - exp_labels: { env: prod, severity: warning, job: integrations/cadvisor }
+
+  - name: all telemetry stops, the api's included
+    interval: 1m
+    input_series:
+      - series: 'up{env="prod", job="integrations/cadvisor"}'
+        values: "1x10"
+      - series: 'container_start_time_seconds{env="prod", service="app", id="/system.slice/docker-a.scope"}'
+        values: "100x10"
+    alert_rule_test:
+      - eval_time: 13m
+        alertname: API is down
+      - eval_time: 30m
+        alertname: API is down
+      - eval_time: 30m
+        alertname: Production sends no telemetry
+        exp_alerts:
+          - exp_labels: { env: prod, severity: critical }
+
   - name: postgres goes down
     interval: 1m
     input_series:
