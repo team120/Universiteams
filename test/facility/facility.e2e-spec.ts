@@ -58,6 +58,75 @@ describe('Facility Actions (e2e)', () => {
     },
   );
 
+  it('should not delete a research department that has projects', async () => {
+    const [{ systemRole }] = await conn.query(
+      `SELECT "systemRole" FROM "user" WHERE id = 2`,
+    );
+    // Only a project references it, so no other foreign key can block the delete
+    const [{ id: departmentId }] = await conn.query(
+      `INSERT INTO research_department (name, abbreviation, "facilityId")
+       VALUES ('E2E department with a project', 'E2E', 1) RETURNING id`,
+    );
+    const getProjectLinks = () =>
+      conn.query(
+        `SELECT "projectId" FROM project_research_department
+         WHERE "researchDepartmentId" = $1`,
+        [departmentId],
+      );
+
+    try {
+      await conn.query(
+        `INSERT INTO project_research_department ("projectId", "researchDepartmentId")
+         VALUES (1, $1)`,
+        [departmentId],
+      );
+      await conn.query(`UPDATE "user" SET "systemRole" = 'admin' WHERE id = 2`);
+      const login = await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ email: 'user2@example.com', password: 'Password_2' })
+        .expect(200);
+
+      const res = await request(app.getHttpServer())
+        .delete(`/research-departments/${departmentId}`)
+        .set('Cookie', login.header['set-cookie'][0]);
+
+      expect(res.status).toBe(400);
+      expect(res.body.message).toBe(
+        'No se puede eliminar el departamento porque tiene proyectos asociados',
+      );
+      expect(await getProjectLinks()).toEqual([{ projectId: 1 }]);
+    } finally {
+      await conn.query(
+        'DELETE FROM project_research_department WHERE "researchDepartmentId" = $1',
+        [departmentId],
+      );
+      await conn.query('DELETE FROM research_department WHERE id = $1', [
+        departmentId,
+      ]);
+      await conn.query(`UPDATE "user" SET "systemRole" = $1 WHERE id = 2`, [
+        systemRole,
+      ]);
+    }
+  });
+
+  // Databases created before TypeORM 1.1 have NO ACTION here
+  it.each([
+    ['project_research_department', 'research_department'],
+    ['project_interest', 'interest'],
+    ['user_interest', 'interest'],
+  ])(
+    'should not cascade deletes to %s from %s',
+    async (junctionTable, referencedTable) => {
+      const foreignKeys = await conn.query(
+        `SELECT confdeltype FROM pg_constraint
+         WHERE contype = 'f' AND conrelid = $1::regclass AND confrelid = $2::regclass`,
+        [junctionTable, referencedTable],
+      );
+      // 'a' is NO ACTION
+      expect(foreignKeys).toEqual([{ confdeltype: 'a' }]);
+    },
+  );
+
   it('should only create and update facilities from explicit DTO fields', async () => {
     const [{ systemRole }] = await conn.query(
       `SELECT "systemRole" FROM "user" WHERE id = 2`,
