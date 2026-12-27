@@ -137,7 +137,7 @@ $ make dev
 | Target | Builds |
 | :----- | :----- |
 | `prod` (default) | Release image for `linux/amd64` and `linux/arm64` (the production host is arm64) |
-| `prod-local` | Release image for this machine's platform, loaded into Docker |
+| `prod-local` | Release image for this machine's platform, loaded into Docker (CI starts it) |
 | `base` | Test image, the Dockerfile's `base` stage (CI tags and runs it) |
 
 The release image holds the built app and the production dependencies only, without optional ones. Both installs, every dependency for `base` and the production ones for `prod`, use a copy of `package.json` and `package-lock.json` whose `version` is set to 0.0.0. A release changes only `version` in those two files, so CI's builds of the release PR and of `main` after it, and local builds, don't run the installs again.
@@ -322,11 +322,12 @@ make format-check
 
 The **Universiteams CI** workflow (`.github/workflows/ci.yml`) runs on every PR to `main`, on every push to `main`, and by hand from the Actions tab. Its jobs run in parallel:
 
-- `changes`: decides whether the app jobs and `ansible-lint` run, with `.github/scripts/changes.sh`.
+- `changes`: decides whether the app jobs, `boot` and `ansible-lint` run, with `.github/scripts/changes.sh`.
 - `ci-scripts`: runs the tests in `.github/scripts/tests/`.
 - `test-image`: builds the image's `base` stage once, with its layers cached in the GitHub Actions cache, and uploads it as an artifact kept for one day. To re-run a test job after that, re-run all jobs.
 - `unit`: loads that image and runs the unit tests, as `make test` does, but on `docker-compose.ci.yml` where `make` uses `docker-compose.test.yml`. The two files run the same Postgres and Redis.
 - `e2e`: runs the E2E suites in parallel shards (see Test), each loading the same image.
+- `boot`: builds the release image for arm64, as in production, and starts it from `docker-compose.prod.yml` with an empty Postgres and Redis (`.github/scripts/boot-check.sh`). It passes once the migrations have run, `/readyz` answers `200` and the container is healthy. It fails, printing the logs, if the app exits or restarts, or isn't ready within 2 minutes. It doesn't start the amd64 image, Traefik or Alloy, or run the migrations on existing data, and it tests its own build of the commit, not the image CD publishes.
 - `lint-and-format`: runs `npm run typecheck`, `npm run lint:check` and `npm run format:check` directly on the runner. The local Make targets run the same scripts in Docker.
 - `terraform`: checks both Terraform root modules, `terraform/` and `terraform/grafana/`.
 - `alloy`: checks `alloy/config.alloy`, and that the Grafana dashboards and alerts in `terraform/grafana/` query only metrics Alloy sends.
@@ -339,6 +340,8 @@ The **Universiteams CI** workflow (`.github/workflows/ci.yml`) runs on every PR 
 - `docker-compose.prod.yml` or `docker-compose.obs.yml`.
 
 Any other file runs them, `.github/` included. So does every push to `main` and every manual run, and so does a PR whose files can't be listed or whose head moved while they were. Terraform and Alloy checks always run. To change the list, edit `changes.sh` and its tests in `.github/scripts/tests/`.
+
+`boot` runs with the app jobs, and also whenever `ansible-lint` does, so a PR that changes only `docker-compose.prod.yml` starts it.
 
 **`CI passed` is the only required check on `main`.** It waits for every other job, fails if any of them failed or was cancelled, and counts a skipped job as passed. A new job joins it by being added to its `needs`, so jobs can be added, renamed or split without editing the `main` ruleset.
 

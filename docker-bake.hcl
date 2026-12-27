@@ -1,5 +1,6 @@
 # Image build definitions for `docker buildx bake` (see README, "Building images").
-# CI builds `base` for the tests; CD builds `prod` for amd64 and arm64 and pushes it.
+# CI builds `base` for the tests and `prod-local` to check that it starts; CD builds `prod`
+# for amd64 and arm64 and pushes it.
 
 variable "IMAGE" {
   default = "ghcr.io/team120/universiteams-api"
