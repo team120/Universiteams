@@ -9,6 +9,7 @@ import {
   ProjectType,
 } from '../../src/project/project.entity';
 import { Enrollment } from '../../src/enrollment/enrollment.entity';
+import { resetThrottling } from '../utils/throttler.e2e';
 
 const takenNameMessage =
   'Ya existe un proyecto con el mismo nombre, por favor elige otro nombre';
@@ -54,6 +55,7 @@ describe('Project update (e2e)', () => {
   });
 
   afterEach(async () => {
+    await resetThrottling(app);
     // The e2e suites share one database: leave it as it was
     await conn.getRepository(Project).restore(1);
     // Skipped when beforeEach failed before creating it, so its error shows
@@ -105,6 +107,16 @@ describe('Project update (e2e)', () => {
         .findOne({ where: { id: ownProject.id } });
       expect(unchanged.type).toBe(originalType);
     });
+  });
+
+  it('should preserve the BadRequest response for an update without a name', async () => {
+    const res = await request(app.getHttpServer())
+      .put(`/projects/${ownProject.id}`)
+      .set('Cookie', accessTokenCookie)
+      .send({ type: ownProject.type });
+
+    expect(res.status).toBe(400);
+    expect(res.body.message).toBe(takenNameMessage);
   });
 
   describe('when another project already has the name', () => {

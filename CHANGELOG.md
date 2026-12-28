@@ -2,6 +2,35 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.18.2](https://github.com/team120/Universiteams/compare/v1.18.1...v1.18.2) (2026-12-28)
+
+
+### Fixes
+
+* replace @sendinblue/client with native fetch Brevo sender ([#401](https://github.com/team120/Universiteams/issues/401)) ([3fa79b9](https://github.com/team120/Universiteams/commit/3fa79b94b37674bd787cdabac9542db0dca0049f))
+* replace the legacy Sendinblue email client ([3fa79b9](https://github.com/team120/Universiteams/commit/3fa79b94b37674bd787cdabac9542db0dca0049f))
+
+## [1.18.1](https://github.com/team120/Universiteams/compare/v1.18.0...v1.18.1) (2026-12-28)
+
+
+### Fixes
+
+* rate-limit auth endpoints and stop revealing registered emails ([#375](https://github.com/team120/Universiteams/issues/375)) ([f2c9086](https://github.com/team120/Universiteams/commit/f2c90865a6d6791e66510bf4792551843e4675f4))
+
+## [1.18.0](https://github.com/team120/Universiteams/compare/v1.17.4...v1.18.0) (2026-12-27)
+
+
+### Features
+
+* **infra:** alert when the API can't be reached from outside or its certificate is about to expire ([#392](https://github.com/team120/Universiteams/issues/392)) ([f58ecf7](https://github.com/team120/Universiteams/commit/f58ecf752b47ec6c0dd5a1bab212dca714b23f9a))
+* **infra:** alert when the API isn't running ([#389](https://github.com/team120/Universiteams/issues/389)) ([f0c94c3](https://github.com/team120/Universiteams/commit/f0c94c3d38ad41919c1874452a7d10c7dbb11d44))
+
+
+### Fixes
+
+* publish local Docker ports only on localhost ([#374](https://github.com/team120/Universiteams/issues/374)) ([d2e3216](https://github.com/team120/Universiteams/commit/d2e32164ccfb77c560e1d289da593426d5b5fa7b))
+* stop project admins from taking over the leader role ([#376](https://github.com/team120/Universiteams/issues/376)) ([0d757c0](https://github.com/team120/Universiteams/commit/0d757c01452df74977ba50503bab9c697ce350f0))
+
 ## [1.17.4](https://github.com/team120/Universiteams/compare/v1.17.3...v1.17.4) (2026-12-27)
 
 

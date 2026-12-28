@@ -17,7 +17,6 @@ import { Favorite } from '../favorite/favorite.entity';
 import { Enrollment } from '../enrollment/enrollment.entity';
 import { ResearchDepartment } from '../research-department/department.entity';
 import { Interest } from '../interest/interest.entity';
-import { User } from '../user/user.entity';
 import { BullModule } from '@nestjs/bull';
 import { emailQueueProcessor } from '../email/email.processor';
 
@@ -31,7 +30,6 @@ import { emailQueueProcessor } from '../email/email.processor';
       Enrollment,
       ResearchDepartment,
       Interest,
-      User,
     ]),
     BullModule.registerQueue({ name: emailQueueProcessor }),
     SerializationModule,

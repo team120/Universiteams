@@ -47,10 +47,12 @@ export class ResearchDepartment {
   )
   usersAffiliations: UserAffiliation[];
 
+  // A department with projects can't be deleted. TypeORM's default is CASCADE
   @ManyToMany(() => Project, (project) => project.researchDepartments, {
     nullable: true,
     cascade: ['insert'],
     onUpdate: 'CASCADE',
+    onDelete: 'NO ACTION',
   })
   projects: Project[];
 }

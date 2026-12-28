@@ -101,10 +101,6 @@ describe('ProjectService', () => {
           useValue: {},
         },
         {
-          provide: getRepositoryToken(User),
-          useValue: {},
-        },
-        {
           provide: getRepositoryToken(Enrollment),
           useValue: enrollmentRepositoryMock,
         },
@@ -462,7 +458,10 @@ describe('ProjectService', () => {
               requestState: In([RequestState.Pending, RequestState.Declined]),
               senderId: Not(IsNull()),
             },
-            relations: expect.arrayContaining(['user', 'sender']),
+            relations: expect.objectContaining({
+              user: expect.any(Object),
+              sender: true,
+            }),
           }),
         );
       });
@@ -573,7 +572,7 @@ describe('ProjectService', () => {
     const admin = { id: 2 } as never;
     const enrolledUser = { id: 8 } as never;
     const enrollment = (requestState: RequestState, senderId: number | null) =>
-      ({ id: 10, requestState, senderId } as Enrollment);
+      ({ id: 10, requestState, senderId }) as Enrollment;
 
     beforeEach(() => {
       projectRepositoryMock.findOne.mockResolvedValue({ id: 1 });
@@ -797,7 +796,12 @@ describe('ProjectService', () => {
               project: { id: 1 },
               user: { id: 8 },
             },
-            select: ['id', 'requestState', 'senderId', 'role'],
+            select: {
+              id: true,
+              requestState: true,
+              senderId: true,
+              role: true,
+            },
           }),
         ]);
       },

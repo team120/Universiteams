@@ -30,7 +30,7 @@ describe('IsAuthService', () => {
   let service: IsAuthService;
   const response = {} as Response;
   const requestWith = (cookies?: Record<string, string>) =>
-    ({ cookies } as RequestWithUser);
+    ({ cookies }) as RequestWithUser;
 
   beforeEach(() => {
     tokenService = {

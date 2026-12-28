@@ -11,6 +11,7 @@ import {
   RequestState,
 } from '../../src/enrollment/enrollment.entity';
 import { enrollmentInvitationEmailJob } from '../../src/email/email.processor';
+import { resetThrottling } from '../utils/throttler.e2e';
 
 // Seed data: project 1 is led by user 2 (user2@example.com) and has user 1 as
 // a member. User 8 has no enrollment in project 1.
@@ -45,7 +46,7 @@ describe('Project enrollments (e2e)', () => {
   const getProject = () =>
     conn.getRepository(Project).findOne({
       where: { id: projectId },
-      select: ['id', 'userCount', 'requestEnrollmentCount'],
+      select: { id: true, userCount: true, requestEnrollmentCount: true },
     });
 
   const getOutsiderEnrollment = () =>
@@ -69,6 +70,7 @@ describe('Project enrollments (e2e)', () => {
   });
 
   afterEach(async () => {
+    await resetThrottling(app);
     jest.restoreAllMocks();
     // A failed deletion test must not leave the project deleted for the next tests
     await conn.getRepository(Project).restore(projectId);
@@ -547,7 +549,7 @@ describe('Project enrollments (e2e)', () => {
       conn.getRepository(Project).findOne({
         where: { id: projectId },
         withDeleted: true,
-        select: ['id', 'logicalDeleteDate'],
+        select: { id: true, logicalDeleteDate: true },
       });
 
     it('should let the leader soft delete the project', async () => {
@@ -942,7 +944,7 @@ describe('Project enrollments (e2e)', () => {
           project: { id: projectId },
           requestState: RequestState.Accepted,
         },
-        select: ['id'],
+        select: { id: true },
       });
       const acceptedIds = acceptedEnrollments.map(({ id }) => id);
       await enrollmentRepository.update(acceptedIds, {

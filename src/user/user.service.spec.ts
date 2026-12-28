@@ -2,7 +2,6 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { PinoLogger } from 'nestjs-pino';
 import { RequestState } from '../enrollment/enrollment.entity';
-import { DbException } from '../utils/exceptions/exceptions';
 import { SerializationModule } from '../utils/serialization/serialization.module';
 import { User } from './user.entity';
 import { UserService } from './user.service';
@@ -15,7 +14,6 @@ describe('UserService', () => {
     findOne: jest.fn().mockReturnValue(getOneMock),
   };
   const userRepositoryMock = {
-    find: jest.fn(),
     findOne: jest.fn(),
   };
 
@@ -43,37 +41,11 @@ describe('UserService', () => {
   });
 
   afterEach(() => {
-    userRepositoryMock.find.mockReset();
     userRepositoryMock.findOne.mockReset();
   });
 
   it('should be defined', () => {
     expect(service).toBeDefined();
-  });
-
-  describe('find all method', () => {
-    describe('when find returns an empty array', () => {
-      it('should return an empty array', async () => {
-        userRepositoryMock.find.mockResolvedValue([]);
-        const users = await service.findAll();
-        expect(users).toEqual([]);
-        expect(userRepositoryMock.find).toHaveBeenCalledTimes(1);
-      });
-    });
-
-    describe('when an exception is thrown by the repository method', () => {
-      it('should throw a db exception', async () => {
-        userRepositoryMock.find.mockRejectedValue(new Error());
-        await service.findAll().catch((error) => {
-          expect(error).toBeInstanceOf(DbException);
-          expect(error.response).toBe(
-            'Ocurrió un error inesperado en el servidor',
-          );
-        });
-        expect(userRepositoryMock.find).toHaveBeenCalledTimes(1);
-        expect.assertions(3);
-      });
-    });
   });
 
   describe('find one method', () => {

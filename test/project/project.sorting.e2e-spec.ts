@@ -9,6 +9,7 @@ import {
   RequestState,
 } from '../../src/enrollment/enrollment.entity';
 import { Project } from '../../src/project/project.entity';
+import { resetThrottling } from '../utils/throttler.e2e';
 
 type ProjectInList = { id: number; name: string; creationDate: string };
 
@@ -27,6 +28,10 @@ describe('Project list sorting and pagination (e2e)', () => {
 
     conn = app.get(DataSource);
     await conn.runMigrations();
+  });
+
+  afterEach(async () => {
+    await resetThrottling(app);
   });
 
   afterAll(async () => {
@@ -115,14 +120,15 @@ describe('Project list sorting and pagination (e2e)', () => {
 
     beforeEach(async () => {
       initialCounts = await conn.getRepository(Project).find({
-        select: ['id', 'requestEnrollmentCount'],
+        select: { id: true, requestEnrollmentCount: true },
       });
 
       // Camila sees the request count of every project she leads or admins,
       // so make her an admin of all of them
-      enrolled = await conn
-        .getRepository(Enrollment)
-        .find({ where: { user: { id: camilaId } }, relations: ['project'] });
+      enrolled = await conn.getRepository(Enrollment).find({
+        where: { user: { id: camilaId } },
+        relations: { project: true },
+      });
       await conn
         .getRepository(Enrollment)
         .update(

@@ -157,8 +157,8 @@ export class EmailProcessor {
         role: In([ProjectRole.Admin, ProjectRole.Leader]),
         requestState: RequestState.Accepted,
       },
-      relations: ['user'],
-      select: ['user'],
+      relations: { user: true },
+      select: { user: true },
     });
 
     for (const adminEnrollment of adminEnrollments) {

@@ -9,6 +9,7 @@ import {
 } from '../../src/enrollment/enrollment.entity';
 import { Project } from '../../src/project/project.entity';
 import { routeConflictPolicy } from '../../src/utils/route-conflict.options';
+import { resetThrottling } from '../utils/throttler.e2e';
 
 // User 8 has no enrollment in project 1 in the seed data
 const userId = 8;
@@ -31,6 +32,7 @@ describe('User Actions (e2e)', () => {
   });
 
   afterEach(async () => {
+    await resetThrottling(app);
     await conn.getRepository(Project).restore(projectId);
     await conn
       .getRepository(Enrollment)

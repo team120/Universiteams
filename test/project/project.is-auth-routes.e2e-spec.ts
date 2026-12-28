@@ -8,6 +8,7 @@ import * as cookieParser from 'cookie-parser';
 import * as setCookieParser from 'set-cookie-parser';
 import { TokenExpirationTimesFake } from '../utils/token-expiration-times.fake';
 import { DataSource } from 'typeorm';
+import { resetThrottling } from '../utils/throttler.e2e';
 
 describe('Project Actions (e2e)', () => {
   let app: INestApplication;
@@ -27,10 +28,11 @@ describe('Project Actions (e2e)', () => {
     tokenExpirationTimes = testingAppCreationResult.tokenExpirationTimesTesting;
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     // The app, and so this fake, now lives for the whole suite: a test that
     // fails between set() and restore() must not change the next test's tokens
     tokenExpirationTimes.restore();
+    await resetThrottling(app);
   });
 
   afterAll(async () => {

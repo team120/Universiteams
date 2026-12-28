@@ -30,6 +30,8 @@ import { TokenService } from './token.service';
 import { IsAuthService } from './is-auth.service';
 import { ProfileInputDto } from './dtos/profile.dto';
 import { IsAuthGuard } from './is-auth.guard';
+import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
+import { authThrottle } from './auth-throttle';
 
 @ApiTags('auth')
 @Controller('auth')
@@ -45,6 +47,8 @@ export class AuthController {
     description:
       'Returns current user data in JSON format and sets an http-only same-site accessToken cookie',
   })
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: authThrottle.login })
   @Post('login')
   @HttpCode(200)
   async login(
@@ -73,6 +77,8 @@ export class AuthController {
     description:
       'Returns current user data in JSON format and sets an http-only same-site accessToken cookie',
   })
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: authThrottle.register })
   @Post('register')
   async register(
     @Body(AppValidationPipe) registerDto: RegisterDto,
@@ -124,6 +130,8 @@ export class AuthController {
   @ApiOkResponse({
     description: 'Sends a forget password email',
   })
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: authThrottle.forgotPassword })
   @Post('forgot-password')
   @HttpCode(200)
   async forgotPassword(
@@ -136,6 +144,8 @@ export class AuthController {
     description:
       'Replaces password of the user embedded in email verification token with the provided one',
   })
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: authThrottle.resetPassword })
   @Post('reset-password')
   @HttpCode(200)
   async resetPassword(
