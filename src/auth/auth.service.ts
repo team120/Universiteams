@@ -288,13 +288,12 @@ export class AuthService {
         where: {
           id: currentUser.id,
         },
-        relations: [
-          'interests',
-          'userAffiliations',
-          'userAffiliations.researchDepartment',
-          'userAffiliations.researchDepartment.facility',
-          'userAffiliations.researchDepartment.facility.institution',
-        ],
+        relations: {
+          interests: true,
+          userAffiliations: {
+            researchDepartment: { facility: { institution: true } },
+          },
+        },
       })
       .catch((e: Error) => {
         throw new DbException(e.message, e.stack);

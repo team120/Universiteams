@@ -56,6 +56,30 @@ describe('Institution Actions (e2e)', () => {
           expect(sortById(res.body)).toEqual(sortById(institutions));
         });
     });
+
+    it('should load parent relations for a single nested path', async () => {
+      const res = await request(app.getHttpServer()).get(
+        '/institutions?relations=facilities.researchDepartments',
+      );
+      expect(res.status).toBe(200);
+      expect(sortById(res.body)).toEqual(sortById(institutions));
+    });
+
+    it('should omit relations when not requested', async () => {
+      const res = await request(app.getHttpServer()).get('/institutions');
+      expect(res.status).toBe(200);
+      expect(res.body).toHaveLength(2);
+      for (const institution of res.body) {
+        expect(institution).not.toHaveProperty('facilities');
+      }
+    });
+
+    it('should reject unknown relation paths', async () => {
+      const res = await request(app.getHttpServer()).get(
+        '/institutions?relations=facilities.unknown',
+      );
+      expect(res.status).toBe(400);
+    });
   });
 
   it('should ignore nested facilities on create and update', async () => {
@@ -122,6 +146,15 @@ describe('Institution Actions (e2e)', () => {
           updateFacilityName,
         ]),
       ).toHaveLength(0);
+
+      const missingName = await request(app.getHttpServer())
+        .put(`/institutions/${institutionId}`)
+        .set('Cookie', cookie)
+        .send({ abbreviation: 'UPDATED' });
+      expect(missingName.status).toBe(400);
+      expect(missingName.body.message).toBe(
+        'Ya existe una institución con ese nombre',
+      );
     } finally {
       await conn.query('DELETE FROM research_department WHERE name = $1', [
         'hacked-department',
