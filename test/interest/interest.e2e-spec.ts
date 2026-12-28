@@ -6,6 +6,7 @@ import * as request from 'supertest';
 import { DataSource } from 'typeorm';
 import { Interest } from '../../src/interest/interest.entity';
 import { routeConflictPolicy } from '../../src/utils/route-conflict.options';
+import { resetThrottling } from '../utils/throttler.e2e';
 
 describe('Interest Actions (e2e)', () => {
   let app: INestApplication;
@@ -21,6 +22,10 @@ describe('Interest Actions (e2e)', () => {
 
     conn = app.get(DataSource);
     await conn.runMigrations();
+  });
+
+  afterEach(async () => {
+    await resetThrottling(app);
   });
 
   afterAll(async () => {

@@ -19,6 +19,8 @@ import { Queue } from 'bull';
 import { ResetPasswordDto } from '../../src/auth/dtos/forget-password.dto';
 import { randomUUID } from 'crypto';
 import { routeConflictPolicy } from '../../src/utils/route-conflict.options';
+import { authThrottle, throttledMessage } from '../../src/auth/auth-throttle';
+import { resetThrottling } from '../utils/throttler.e2e';
 
 describe('auth', () => {
   let app: INestApplication;
@@ -86,6 +88,7 @@ describe('auth', () => {
     // The fake lives for the whole suite: a test that fails between set() and
     // restore() must not change the next test's token lifetimes
     tokenExpirationTimesTesting.restore();
+    await resetThrottling(app);
   });
   afterAll(async () => {
     await app?.close();
@@ -195,6 +198,18 @@ describe('auth', () => {
             expect(res.body.accessToken).not.toBeDefined();
           });
       });
+    });
+
+    it('should return the same response for an unknown email and a wrong password', async () => {
+      const unknownEmail = await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ email: 'unknown@example.com', password: 'Password_1' });
+      const wrongPassword = await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ email: 'user1@example.com', password: 'wrong-password' });
+
+      expect(unknownEmail.status).toBe(wrongPassword.status);
+      expect(unknownEmail.body).toEqual(wrongPassword.body);
     });
   });
 
@@ -885,9 +900,9 @@ describe('auth', () => {
         },
       );
     });
-    describe('when email address is either is not associated with a personal user account', () => {
+    describe('when the email address is not associated with a personal user account', () => {
       it.each(['user70@example.com'])(
-        'should return BadRequest',
+        'should return OK without sending an email',
         async (email: string) => {
           const res = await request(app.getHttpServer())
             .post('/auth/forgot-password')
@@ -895,13 +910,40 @@ describe('auth', () => {
               email: email,
             });
 
-          expect(res.status).toBe(400);
-          expect(res.body.message).toBe(
-            'Esa dirección de correo electrónico no está asociada a una cuenta registrada',
-          );
+          expect(res.status).toBe(200);
+          for (const emailSenderMock of emailSendersMock) {
+            expect(emailSenderMock.sendMail).not.toHaveBeenCalled();
+          }
         },
       );
     });
+  });
+
+  describe('throttling', () => {
+    it.each([
+      { route: '/auth/login', limit: authThrottle.login.limit },
+      { route: '/auth/register', limit: authThrottle.register.limit },
+      {
+        route: '/auth/forgot-password',
+        limit: authThrottle.forgotPassword.limit,
+      },
+      {
+        route: '/auth/reset-password',
+        limit: authThrottle.resetPassword.limit,
+      },
+    ])(
+      '$route allows its limit and rejects the next request',
+      async ({ route, limit }) => {
+        for (let attempt = 1; attempt <= limit; attempt++) {
+          const res = await request(app.getHttpServer()).post(route).send({});
+          expect(res.status).not.toBe(429);
+        }
+
+        const res = await request(app.getHttpServer()).post(route).send({});
+        expect(res.status).toBe(429);
+        expect(res.body.message).toBe(throttledMessage);
+      },
+    );
   });
 
   describe('reset password', () => {

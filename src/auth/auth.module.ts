@@ -15,9 +15,15 @@ import { Interest } from '../interest/interest.entity';
 import { UserAffiliation } from '../user-affiliation/user-affiliation.entity';
 import { RevokedSession } from './revoked-session.entity';
 import { emailQueueProcessor } from '../email/email.processor';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { throttledMessage } from './auth-throttle';
 
 @Module({
   imports: [
+    ThrottlerModule.forRoot({
+      throttlers: [{ ttl: 60_000, limit: 10 }],
+      errorMessage: throttledMessage,
+    }),
     TypeOrmModule.forFeature([User, Interest, UserAffiliation, RevokedSession]),
     SerializationModule,
     ConfigModule,
