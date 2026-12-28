@@ -104,7 +104,7 @@ To rotate the password, set a new one the same way and redeploy.
 - **Without the secret,** the deploy shows a warning and leaves the role as it is, or missing. A malformed password stops the deploy before it changes anything.
 - **If the role's step fails,** the CD run fails and says why, but the API is already running the new version, and the role keeps what it had. Nothing needs a rollback: fix the cause and deploy again.
 - **To let it read a new column or table,** add it to the file. Nothing is readable by default. A migration that renames or drops a column in the file has to change the file too: CI's `boot` job fails otherwise.
-- **After `make reset-db`,** the new database has no grants until the next deploy.
+- **After `make reset-db`,** redeploy the current version ([Roll back](#roll-back)). Until then, the role reads nothing, but it can create temporary tables and large objects in the new database.
 - **To remove access,** run `ALTER ROLE grafana_read NOLOGIN` as the superuser and delete the secret, or the next deploy lets it sign in again.
 
 ### Roll back
@@ -188,10 +188,11 @@ $ cd /opt/universiteams
 $ dc() { docker compose -p universiteams -f docker-compose.prod.yml "$@"; }
 ```
 
-1. Restore into a database named `restored`. If this fails, production hasn't changed: drop `restored` and stop here. On a server without the `grafana_read` role, add `--no-acl`; the next deploy creates the role and its grants.
+1. Restore into a database named `restored`. If this fails, production hasn't changed: drop `restored` and stop here. On a server without the `grafana_read` role, add `--no-acl`; the next deploy creates the role and its grants. A backup doesn't hold the database's own privileges, so the `REVOKE` keeps `grafana_read` from creating temporary tables in the new one.
 
    ```bash
    $ dc exec -T postgres sh -c 'createdb -U "$POSTGRES_USER" restored &&
+       psql -U "$POSTGRES_USER" -d restored -c "REVOKE TEMPORARY ON DATABASE restored FROM PUBLIC" &&
        pg_restore --exit-on-error --single-transaction --no-owner -U "$POSTGRES_USER" -d restored' < ~/latest.dump
    ```
 

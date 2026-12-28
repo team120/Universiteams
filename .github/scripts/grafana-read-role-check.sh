@@ -56,10 +56,10 @@ in_postgres() { "${compose[@]}" exec -T postgres sh -c "$1"; }
 admin() { in_postgres 'psql -X -q -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'; }
 
 # Runs the SQL on stdin as a role. Through the service's name, because the image trusts
-# connections from localhost without checking the password.
+# connections from localhost without checking the password. $3 is the database, if another.
 as_role() {
   "${compose[@]}" exec -T -e PGPASSWORD="$2" postgres \
-    psql -X -q -At -v ON_ERROR_STOP=1 -h postgres -U "$1" -d universiteams
+    psql -X -q -At -v ON_ERROR_STOP=1 -h postgres -U "$1" -d "${3:-universiteams}"
 }
 
 # As deploy.yml sends it.
@@ -70,7 +70,7 @@ state() {
   admin << 'SQL'
 SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls, rolconnlimit, rolconfig
   FROM pg_roles WHERE rolname = 'grafana_read';
-SELECT 'database', datacl FROM pg_database WHERE datname = current_database();
+SELECT 'database', datname, datacl FROM pg_database ORDER BY datname;
 SELECT 'schema', nspacl FROM pg_namespace WHERE nspname = 'public';
 SELECT 'function', oid::regprocedure, proacl FROM pg_proc
   WHERE oid IN ('lo_creat(integer)'::regprocedure, 'lo_create(oid)'::regprocedure, 'lo_from_bytea(oid, bytea)'::regprocedure)
@@ -136,6 +136,14 @@ denied "SELECT lo_from_bytea(0, 'x')"
 denied 'SELECT lo_create(0)'
 denied "SET log_statement = 'none'"
 denied "SET temp_file_limit = -1"
+# The revokes from PUBLIC hold in one database, so it can't connect to the others.
+for database in postgres template1; do
+  if out=$(as_role grafana_read "$password" "$database" <<< 'SELECT 1' 2>&1); then
+    fail "grafana_read connected to $database."
+  fi
+  [[ "$out" == *"permission denied for database"* ]] || fail "Expected no access to $database. Got: $out"
+  echo "Denied: connecting to $database"
+done
 # No other table or view, by table: a new grant has to be added here on purpose.
 tables=$(admin << 'SQL'
 SELECT string_agg(relname, ' ' ORDER BY relname) FROM pg_class
@@ -167,7 +175,15 @@ visible=$(as_role monitor "$monitor_password" <<< 'SELECT count(*) > 0 FROM pg_s
 echo "== The backup works, and restores on this server and on one without the role"
 in_postgres 'pg_dump --format=custom --username="$POSTGRES_USER" --dbname="$POSTGRES_DB"' > "$tmp/latest.dump"
 in_postgres 'createdb -U "$POSTGRES_USER" restored &&
+  psql -q -U "$POSTGRES_USER" -d restored -c "REVOKE TEMPORARY ON DATABASE restored FROM PUBLIC" &&
   pg_restore --exit-on-error --single-transaction --no-owner -U "$POSTGRES_USER" -d restored' < "$tmp/latest.dump"
+# Once it replaces the current database, the role must be as limited there.
+for sql in "SELECT lo_create(0)" "CREATE TEMP TABLE t (id integer)" "SELECT email FROM \"user\""; do
+  if out=$(printf 'SET default_transaction_read_only = off;\n%s;\n' "$sql" | as_role grafana_read "$password" restored 2>&1); then
+    fail "In a restored database, grafana_read could run: $sql"
+  fi
+  [[ "$out" == *"permission denied"* ]] || fail "Expected \"permission denied\" for: $sql. Got: $out"
+done
 in_postgres 'dropdb -U "$POSTGRES_USER" restored'
 
 image=$(docker inspect --format '{{.Config.Image}}' "$("${compose[@]}" ps --quiet postgres)")

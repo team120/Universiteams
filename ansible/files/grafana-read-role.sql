@@ -41,6 +41,11 @@ ALTER ROLE grafana_read SET log_statement = 'all';
 REVOKE TEMPORARY ON DATABASE :"DBNAME" FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION lo_creat(integer), lo_create(oid), lo_from_bytea(oid, bytea) FROM PUBLIC;
 
+-- The two revokes above hold only in this database, so keep the role out of the others. The
+-- superuser still connects to them, and the monitor role uses only this one.
+SELECT format('REVOKE CONNECT ON DATABASE %I FROM PUBLIC', datname)
+FROM pg_database WHERE datname <> current_database() ORDER BY datname\gexec
+
 -- Start from nothing, so a grant removed from this file, or added by hand, goes away.
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM grafana_read;
 REVOKE ALL ON SCHEMA public FROM grafana_read;
