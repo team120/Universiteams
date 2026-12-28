@@ -148,9 +148,14 @@ services:
       - -metrics-addr=127.0.0.1:8090
     env_file:
       - pdc-agent.env
-    # Metrics start once Grafana has accepted the token, and port 22 is the tunnel itself.
+    # The metric exists once Grafana's SSH server has signed the agent in and greeted it, and
+    # stays after a disconnection. The connection on port 22 shows that it's still there.
     healthcheck:
-      test: ['CMD-SHELL', "wget -q -O /dev/null http://127.0.0.1:8090/metrics && netstat -tn | grep -q ':22 .*ESTABLISHED'"]
+      test:
+        - CMD-SHELL
+        - >-
+          wget -q -O - http://127.0.0.1:8090/metrics | grep -q '^pdc_agent_ssh_time_to_connect_seconds_count'
+          && netstat -tn | grep -q ':22 .*ESTABLISHED'
       interval: 30s
       timeout: 5s
       retries: 3

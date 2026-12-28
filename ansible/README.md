@@ -107,7 +107,7 @@ To rotate the password, set a new one the same way, redeploy, and put it in Graf
 - **Without the secret,** the deploy shows a warning and leaves the role as it is, or missing. A malformed password stops the deploy before it changes anything.
 - **If the role's step fails,** the CD run fails and says why, but the API is already running the new version, and the role keeps what it had. Nothing needs a rollback: fix the cause and deploy again.
 - **To let it read a new column or table,** add it to the file. Nothing is readable by default. A migration that renames or drops a column in the file has to change the file too: CI's `boot` job fails otherwise.
-- **After `make reset-db`,** redeploy the current version ([Roll back](#roll-back)). Until then, the role reads nothing, but it can create temporary tables and large objects in the new database.
+- **After `make reset-db`,** redeploy the current version ([Roll back](#roll-back)). Until then, the role can't sign in, because the new database doesn't have its limits yet. That's also so if the reset fails and puts the old database back.
 - **To remove access,** run `ALTER ROLE grafana_read NOLOGIN` as the superuser and delete the secret, or the next deploy lets it sign in again.
 
 ### The Grafana tunnel
