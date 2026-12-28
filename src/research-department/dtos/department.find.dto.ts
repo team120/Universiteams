@@ -1,4 +1,3 @@
-import { PickType } from '@nestjs/swagger';
 import { Exclude, Expose } from 'class-transformer';
 import { IsEnum, IsNumber, IsOptional, Min } from 'class-validator';
 import { ExposeType } from '../../utils/decorators/expose-type.decorator';
@@ -29,9 +28,3 @@ export class ResearchDepartmentFindDto {
   @Expose()
   relations?: ResearchDepartmentRelations[];
 }
-
-@Exclude()
-export class PaginationAttributes extends PickType(ResearchDepartmentFindDto, [
-  'limit',
-  'offset',
-]) {}
