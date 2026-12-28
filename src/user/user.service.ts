@@ -26,27 +26,6 @@ export class UserService {
     this.logger.setContext(UserService.name);
   }
 
-  async findAll(): Promise<UserShowDto[]> {
-    this.logger.debug('Find users and their relations');
-    const users = await this.userRepository
-      .find({
-        relations: [
-          'userAffiliations',
-          'userAffiliations.researchDepartment',
-          'userAffiliations.researchDepartment.facility',
-          'userAffiliations.researchDepartment.facility.institution',
-          'interests',
-        ],
-      })
-      .catch((error: Error) => {
-        throw new DbException(error.message, error.stack);
-      });
-    this.logger.debug('Map users to dto');
-    return this.entityMapper.mapArray(UserShowDto, users, {
-      groups: ['admin'],
-    });
-  }
-
   async find(findOptions: UserFindDto): Promise<UsersResult> {
     const filters: UserFilters = this.entityMapper.mapValue(
       UserFilters,
