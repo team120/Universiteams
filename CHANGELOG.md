@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.18.2](https://github.com/team120/Universiteams/compare/v1.18.1...v1.18.2) (2026-12-28)
+
+
+### Fixes
+
+* replace @sendinblue/client with native fetch Brevo sender ([#401](https://github.com/team120/Universiteams/issues/401)) ([3fa79b9](https://github.com/team120/Universiteams/commit/3fa79b94b37674bd787cdabac9542db0dca0049f))
+* replace the legacy Sendinblue email client ([3fa79b9](https://github.com/team120/Universiteams/commit/3fa79b94b37674bd787cdabac9542db0dca0049f))
+
 ## [1.18.1](https://github.com/team120/Universiteams/compare/v1.18.0...v1.18.1) (2026-12-28)
 
 
