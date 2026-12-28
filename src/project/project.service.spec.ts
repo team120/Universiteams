@@ -101,10 +101,6 @@ describe('ProjectService', () => {
           useValue: {},
         },
         {
-          provide: getRepositoryToken(User),
-          useValue: {},
-        },
-        {
           provide: getRepositoryToken(Enrollment),
           useValue: enrollmentRepositoryMock,
         },
