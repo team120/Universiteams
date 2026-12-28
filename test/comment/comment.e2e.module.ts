@@ -2,7 +2,7 @@ import { Test } from '@nestjs/testing';
 import { CommentModule } from '../../src/comment/comment.module';
 import { NodemailerEmailSender } from '../../src/email/nodemailer.email-sender';
 import { SendGridEmailSender } from '../../src/email/sendgrid.email-sender';
-import { SendInBlueEmailSender } from '../../src/email/sendinblue.email-sender';
+import { BrevoEmailSender } from '../../src/email/brevo.email-sender';
 import { PostModule } from '../../src/post/post.module';
 import { CURRENT_DATE_SERVICE } from '../../src/utils/current-date';
 import { TokenExpirationTimes } from '../../src/utils/token-expiration/token-expiration-times';
@@ -25,7 +25,7 @@ export const createCommentTestingApp = async () => {
   })
     .overrideProvider(SendGridEmailSender)
     .useValue({})
-    .overrideProvider(SendInBlueEmailSender)
+    .overrideProvider(BrevoEmailSender)
     .useValue({})
     .overrideProvider(NodemailerEmailSender)
     .useValue({})
