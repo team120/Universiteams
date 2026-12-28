@@ -58,7 +58,7 @@ export class ResearchDepartmentService {
     this.logger.debug('Find RD by id');
     const department = await this.departmentRepository
       .findOne({
-        relations: ['facility', 'projects'],
+        relations: { facility: true, projects: true },
         where: { id: departmentId },
       })
       .catch((err: Error) => {
@@ -76,7 +76,7 @@ export class ResearchDepartmentService {
     this.logger.debug('Create a new research department');
     const facility = await this.facilityRepository.findOne({
       where: { id: createDto.facilityId },
-      select: ['id'],
+      select: { id: true },
     });
     if (!facility) throw new NotFound('Regional no encontrada');
 
@@ -136,6 +136,9 @@ export class ResearchDepartmentService {
       where: { id: departmentId },
     });
     if (!researchDepartment) throw new NotFound('Departamento no encontrado');
+    if (departmentDto.name == null) {
+      throw new BadRequest('Ya existe un departamento con ese nombre');
+    }
     const existingDepartment = await this.departmentRepository.findOne({
       where: { name: departmentDto.name },
     });
