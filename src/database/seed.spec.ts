@@ -26,23 +26,21 @@ describe('Seed extra projects', () => {
   const interests = { dataScience: { id: 1 } };
   const existing = [
     { id: 3, enrollments: [{ id: 7 }, { id: 9 }] },
-  ] as unknown as Parameters<typeof seed['extraProjectsFactory']>[0];
+  ] as unknown as Parameters<(typeof seed)['extraProjectsFactory']>[0];
 
   const toData = (data: Partial<SeedExtraProject>[]) =>
-    data.map(
-      (partial, i): SeedExtraProject => ({
-        name: `Project ${i}`,
-        type: ProjectType.Formal,
-        creationDate: '2024-01-01',
-        departments: ['utnFrroIsi'],
-        interests: ['dataScience'],
-        leader: 'rizzoJuan',
-        size: 1,
-        offset: 0,
-        description: null,
-        ...partial,
-      }),
-    );
+    data.map((partial, i): SeedExtraProject => ({
+      name: `Project ${i}`,
+      type: ProjectType.Formal,
+      creationDate: '2024-01-01',
+      departments: ['utnFrroIsi'],
+      interests: ['dataScience'],
+      leader: 'rizzoJuan',
+      size: 1,
+      offset: 0,
+      description: null,
+      ...partial,
+    }));
 
   const build = (data: SeedExtraProject[]) =>
     seed['extraProjectsFactory'](

@@ -572,7 +572,7 @@ describe('ProjectService', () => {
     const admin = { id: 2 } as never;
     const enrolledUser = { id: 8 } as never;
     const enrollment = (requestState: RequestState, senderId: number | null) =>
-      ({ id: 10, requestState, senderId } as Enrollment);
+      ({ id: 10, requestState, senderId }) as Enrollment;
 
     beforeEach(() => {
       projectRepositoryMock.findOne.mockResolvedValue({ id: 1 });

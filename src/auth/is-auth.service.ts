@@ -42,9 +42,8 @@ export class IsAuthService {
       'accessToken'
     ]?.replace('Bearer ', '');
 
-    const accessTokenVerificationResult = await this.verifyAccessToken(
-      accessToken,
-    );
+    const accessTokenVerificationResult =
+      await this.verifyAccessToken(accessToken);
 
     if (accessTokenVerificationResult.isValid)
       return accessTokenVerificationResult.tokenDecoded;
@@ -74,9 +73,8 @@ export class IsAuthService {
       'accessToken'
     ]?.replace('Bearer ', '');
 
-    const accessTokenVerificationResult = await this.verifyAccessToken(
-      accessToken,
-    );
+    const accessTokenVerificationResult =
+      await this.verifyAccessToken(accessToken);
 
     if (!accessTokenVerificationResult.isValid) {
       const refreshToken: string | undefined = request.cookies[

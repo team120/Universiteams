@@ -4,7 +4,7 @@ export function getRelationsFromRequest(findOptions: {
   relations?: string | readonly string[];
 }): RelationTree {
   const { relations } = findOptions;
-  const paths = typeof relations === 'string' ? [relations] : relations ?? [];
+  const paths = typeof relations === 'string' ? [relations] : (relations ?? []);
   return buildRelationTree(paths.map((path) => path.split('.')));
 }
 

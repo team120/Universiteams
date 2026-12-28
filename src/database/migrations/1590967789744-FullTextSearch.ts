@@ -9,8 +9,7 @@ export class FullTextSeach1590967789744 implements MigrationInterface {
     // carries its schema.
     const tsVectorQuery = (params: {
       textSearchConfig:
-        | 'p.language::regconfig'
-        | 'public.to_simple_searchconfig(p.language)';
+        'p.language::regconfig' | 'public.to_simple_searchconfig(p.language)';
       includeGroupByIndex: boolean;
     }) => `
     SELECT
