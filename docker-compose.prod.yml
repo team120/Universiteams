@@ -84,6 +84,10 @@ services:
           create_host_path: false
     env_file:
       - docker.prod.env
+    # The app and Alloy reach it on the default network, the tunnel's agent only on tunnel.
+    networks:
+      - default
+      - tunnel
   redis:
     # docker-compose.ci.yml and docker-compose.test.yml run the same Redis: change all three.
     image: redis:8.8.5-alpine
@@ -126,6 +130,49 @@ services:
       - /etc/machine-id:/etc/machine-id:ro
       # The nightly backup's result (ansible/templates/universiteams-backup.sh.j2).
       - ${DATA_DIR:?Set DATA_DIR to the data volume's mount point}/node-textfile:/textfile:ro
+  # The host's end of the tunnel that Grafana Cloud queries Postgres through (ansible/README.md,
+  # "The Grafana tunnel"). It connects out over SSH, so it publishes no port. deploy.yml starts
+  # it after the rest of the stack, and only if its settings are there.
+  pdc-agent:
+    image: grafana/pdc-agent:0.0.72
+    profiles:
+      - tunnel
+    restart: unless-stopped
+    command:
+      # What Grafana can reach through the tunnel. Without this it's anything the agent can:
+      # the internet, the host and the cloud's metadata service too.
+      - -ssh-flag=-o PermitRemoteOpen=postgres:5432
+      # The default, 1 second, is short for an SSH server on another continent.
+      - -ssh-flag=-o ConnectTimeout=5
+      # Only for the healthcheck.
+      - -metrics-addr=127.0.0.1:8090
+    env_file:
+      - pdc-agent.env
+    # The metric exists once Grafana's SSH server has signed the agent in and greeted it, and
+    # stays after a disconnection. The connection on port 22 shows that it's still there.
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          wget -q -O - http://127.0.0.1:8090/metrics | grep -q '^pdc_agent_ssh_time_to_connect_seconds_count'
+          && netstat -tn | grep -q ':22 .*ESTABLISHED'
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    # Not the default network: it doesn't need the app, Redis or Traefik.
+    networks:
+      - tunnel
+
+networks:
+  # Postgres and the tunnel's agent, and nothing else.
+  tunnel:
 
 volumes:
   alloy-data:

@@ -188,7 +188,7 @@ class DigestDeployTest(unittest.TestCase):
 
 
 # Plays the Docker CLI: answers what community.docker asks before running a command, saves
-# psql's input, and ends as psql would.
+# psql's input or `up`'s arguments, and ends as psql or Compose would.
 STUB_DOCKER = textwrap.dedent(
     """\
     #!/usr/bin/env bash
@@ -198,6 +198,13 @@ STUB_DOCKER = textwrap.dedent(
         printf '%s' "$STUB_STDERR" >&2
         exit "$STUB_RC"
         ;;
+      *" up "*)
+        echo "$*" > "$STUB_DIR/up_arguments"
+        printf '%s' "$STUB_STDERR" >&2
+        exit "$STUB_RC"
+        ;;
+      *" compose "*" ps "*) ;;
+      *" compose "*" images "*) echo '[]' ;;
       *" compose version "*) echo '{"version": "5.8.1"}' ;;
       *" version "*) echo '{"Server": {"ApiVersion": "1.52"}}' ;;
       *" info "*) echo '{"ClientInfo": {"Plugins": [{"Name": "compose", "Version": "5.8.1"}]}}' ;;
@@ -205,6 +212,45 @@ STUB_DOCKER = textwrap.dedent(
     esac
     """
 )
+
+
+def run_tasks(tmp, play, tasks, variables=None, environment=None, rc=0, stderr=""):
+    """Runs some of a play's tasks here, with a stub docker that ends with rc and stderr."""
+    stub = Path(tmp, "docker")
+    stub.write_text(STUB_DOCKER)
+    stub.chmod(0o755)
+    for task in tasks:
+        if "ansible.builtin.import_tasks" in task:
+            task["ansible.builtin.import_tasks"] = str(ANSIBLE / task["ansible.builtin.import_tasks"])
+    playbook = Path(tmp, "playbook.yml")
+    playbook.write_text(
+        json.dumps(
+            [
+                {
+                    "hosts": "localhost",
+                    "gather_facts": False,
+                    "vars": {**play["vars"], "repo_dir": str(REPO), "deploy_dir": str(REPO), **(variables or {})},
+                    "tasks": tasks,
+                }
+            ]
+        )
+    )
+    return subprocess.run(
+        ["ansible-playbook", "-v", "-i", "localhost,", "-c", "local", str(playbook)],
+        env={
+            **{name: value for name, value in os.environ.items() if not name.startswith(("GCLOUD_", "POSTGRES_"))},
+            "ANSIBLE_CONFIG": str(ANSIBLE / "ansible.cfg"),
+            "ANSIBLE_COLLECTIONS_PATH": str(ANSIBLE / "collections"),
+            "PATH": f"{tmp}:{os.environ['PATH']}",
+            "STUB_DIR": tmp,
+            "STUB_RC": str(rc),
+            "STUB_STDERR": stderr,
+            **(environment or {}),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
 
 
 class GrafanaReadRoleTest(unittest.TestCase):
@@ -224,38 +270,9 @@ class GrafanaReadRoleTest(unittest.TestCase):
     def deploy(self, password, rc=0, stderr=""):
         """Runs the two tasks, and returns the result and what psql got, None if it didn't run."""
         with tempfile.TemporaryDirectory() as tmp:
-            stub = Path(tmp, "docker")
-            stub.write_text(STUB_DOCKER)
-            stub.chmod(0o755)
-            role = dict(self.play["tasks"][self.names.index(self.ROLE)])
-            role["ansible.builtin.import_tasks"] = str(ANSIBLE / role["ansible.builtin.import_tasks"])
-            play = {
-                "hosts": "localhost",
-                "gather_facts": False,
-                "vars": {**self.play["vars"], "repo_dir": str(REPO), "deploy_dir": str(REPO)},
-                "tasks": [self.play["tasks"][self.names.index(self.CHECK)], role],
-            }
-            playbook = Path(tmp, "playbook.yml")
-            playbook.write_text(json.dumps([play]))
-            env = {
-                **os.environ,
-                "ANSIBLE_CONFIG": str(ANSIBLE / "ansible.cfg"),
-                "ANSIBLE_COLLECTIONS_PATH": str(ANSIBLE / "collections"),
-                "PATH": f"{tmp}:{os.environ['PATH']}",
-                "STUB_DIR": tmp,
-                "STUB_RC": str(rc),
-                "STUB_STDERR": stderr,
-            }
-            env.pop("POSTGRES_GRAFANA_READ_PASSWORD", None)
-            if password is not None:
-                env["POSTGRES_GRAFANA_READ_PASSWORD"] = password
-            result = subprocess.run(
-                ["ansible-playbook", "-v", "-i", "localhost,", "-c", "local", str(playbook)],
-                env=env,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+            tasks = [dict(self.play["tasks"][self.names.index(name)]) for name in (self.CHECK, self.ROLE)]
+            environment = {} if password is None else {"POSTGRES_GRAFANA_READ_PASSWORD": password}
+            result = run_tasks(tmp, self.play, tasks, environment=environment, rc=rc, stderr=stderr)
             sent = Path(tmp, "psql_input")
             return result, sent.read_text() if sent.exists() else None
 
@@ -292,16 +309,148 @@ class GrafanaReadRoleTest(unittest.TestCase):
         self.assertIn("of relation", result.stdout)
         self.assertNotIn(self.PASSWORD, result.stdout + result.stderr)
 
-    def test_checks_the_password_first_and_touches_the_role_last(self):
-        changes_host = self.names.index("Create the deploy directories")
-        self.assertLess(self.names.index(self.CHECK), changes_host)
-        self.assertEqual(self.ROLE, self.names[-1])
+    def test_checks_the_password_first_and_touches_the_role_once_the_api_runs(self):
+        self.assertLess(self.names.index(self.CHECK), self.names.index("Create the deploy directories"))
+        self.assertGreater(
+            self.names.index(self.ROLE),
+            self.names.index("Require every service to be running, with the API at this digest"),
+        )
 
     def test_cd_passes_the_secret_to_the_playbook(self):
         workflow = yaml.safe_load((REPO / ".github/workflows/cd.yml").read_text())
         deploy = next(step for step in workflow["jobs"]["deploy"]["steps"] if step.get("name") == "Deploy")
         self.assertEqual(
             "${{ secrets.POSTGRES_GRAFANA_READ_PASSWORD }}", deploy["env"]["POSTGRES_GRAFANA_READ_PASSWORD"]
+        )
+
+
+class TunnelAgentTest(unittest.TestCase):
+    """Runs deploy.yml's own tasks for the tunnel's agent, against a stub docker.
+
+    CI's boot job runs the agent itself (.github/scripts/pdc-agent-check.sh).
+    """
+
+    SETTINGS = {
+        "GCLOUD_PDC_CLUSTER": "prod-sa-east-1",
+        "GCLOUD_HOSTED_GRAFANA_ID": "123456",
+        "GCLOUD_PDC_SIGNING_TOKEN": "glc_eyJvIjoiMTIzIn0+/=",
+    }
+    CHECK = "Require usable settings for the tunnel's agent, if there are any"
+    AGENT = "Run the agent of the tunnel from Grafana to the database"
+    SERVICES = "Require every service to be running, with the API at this digest"
+
+    def setUp(self):
+        self.play = yaml.safe_load((ANSIBLE / "deploy.yml").read_text())[0]
+        self.names = [task["name"] for task in self.play["tasks"]]
+
+    def task(self, name):
+        return dict(self.play["tasks"][self.names.index(name)])
+
+    def deploy(self, settings, rc=0, stderr=""):
+        """Runs the agent's two tasks. Returns the result, the agent's environment file with its
+        mode, and how Compose was called, the last two None if there's none."""
+        with tempfile.TemporaryDirectory() as tmp:
+            compose_file = self.play["vars"]["compose_file"]
+            Path(tmp, compose_file).write_bytes((REPO / compose_file).read_bytes())
+            result = run_tasks(
+                tmp,
+                self.play,
+                [self.task(self.CHECK), self.task(self.AGENT)],
+                variables={"deploy_dir": tmp},
+                environment=settings,
+                rc=rc,
+                stderr=stderr,
+            )
+            written, up = Path(tmp, "pdc-agent.env"), Path(tmp, "up_arguments")
+            return (
+                result,
+                (written.read_text(), written.stat().st_mode & 0o777) if written.exists() else None,
+                up.read_text() if up.exists() else None,
+            )
+
+    def test_writes_the_settings_and_starts_only_the_agent(self):
+        result, written, up = self.deploy(self.SETTINGS)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        text, mode = written
+        self.assertEqual(self.SETTINGS, dict(line.split("=", 1) for line in text.splitlines()))
+        self.assertEqual(0o600, mode)
+        self.assertIn("--profile tunnel", up)
+        self.assertIn("--wait ", up)
+        self.assertTrue(up.rstrip().endswith("-- pdc-agent"), up)
+        self.assertNotIn(self.SETTINGS["GCLOUD_PDC_SIGNING_TOKEN"], result.stdout + result.stderr)
+
+    def test_skips_the_agent_without_all_its_settings(self):
+        # GitHub passes a variable or a secret that isn't set as an empty value.
+        for missing in ({}, *({**self.SETTINGS, name: ""} for name in self.SETTINGS)):
+            with self.subTest(settings=missing):
+                result, written, up = self.deploy(missing)
+                self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+                self.assertIsNone(written)
+                self.assertIsNone(up)
+
+    def test_refuses_a_malformed_setting(self):
+        for name in self.SETTINGS:
+            for malformed in ("glc_with space", "glc_line\nOTHER=1", "glc_line\n", "glc_'quoted'"):
+                with self.subTest(name=name, malformed=malformed):
+                    result, written, up = self.deploy({**self.SETTINGS, name: malformed})
+                    self.assertNotEqual(0, result.returncode)
+                    self.assertIn("Nothing was deployed", result.stdout)
+                    self.assertNotIn(malformed, result.stdout + result.stderr)
+                    self.assertIsNone(written)
+                    self.assertIsNone(up)
+
+    def test_a_failure_says_that_the_api_runs(self):
+        reason = "container universiteams-pdc-agent-1 exited (1)"
+        result, _, _ = self.deploy(self.SETTINGS, rc=1, stderr=reason)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("The API is deployed and running", result.stdout)
+        self.assertIn(reason, result.stdout)
+        self.assertNotIn(self.SETTINGS["GCLOUD_PDC_SIGNING_TOKEN"], result.stdout + result.stderr)
+
+    def test_checks_the_settings_first_and_starts_the_agent_last(self):
+        self.assertLess(self.names.index(self.CHECK), self.names.index("Create the deploy directories"))
+        self.assertEqual(self.AGENT, self.names[-1])
+
+    def test_the_rest_of_the_stack_doesn_t_wait_for_the_agent(self):
+        start = self.task("Start the stack")["community.docker.docker_compose_v2"]
+        self.assertEqual(["observability"], start["profiles"])
+        compose = yaml.safe_load((REPO / "docker-compose.prod.yml").read_text())["services"]
+        self.assertEqual(["tunnel"], compose["pdc-agent"]["profiles"])
+        for service in compose.values():
+            self.assertNotIn("pdc-agent", service.get("depends_on", []))
+
+    def test_an_earlier_agent_doesn_t_fail_the_services_check(self):
+        digest = f"sha256:{'a' * 64}"
+        services = [*self.play["vars"]["expected_services"]]
+        for agent in ([], ["running"], ["restarting"], ["exited"]):
+            for missing in ([], ["postgres"]):
+                with self.subTest(agent=agent, missing=missing), tempfile.TemporaryDirectory() as tmp:
+                    containers = [
+                        {
+                            "Service": service,
+                            "State": "exited" if service in missing else "running",
+                            "Image": f"ghcr.io/team120/universiteams-api:1.2.3@{digest}",
+                        }
+                        for service in services
+                    ] + [{"Service": "pdc-agent", "State": state, "Image": "grafana/pdc-agent"} for state in agent]
+                    result = run_tasks(
+                        tmp,
+                        self.play,
+                        [self.task(self.SERVICES)],
+                        variables={"compose": {"containers": containers}, "api_tag": "1.2.3", "api_digest": digest},
+                    )
+                    self.assertEqual(bool(missing), result.returncode != 0, result.stdout + result.stderr)
+
+    def test_cd_passes_the_settings_to_the_playbook(self):
+        workflow = yaml.safe_load((REPO / ".github/workflows/cd.yml").read_text())
+        deploy = next(step for step in workflow["jobs"]["deploy"]["steps"] if step.get("name") == "Deploy")
+        self.assertEqual(
+            {
+                "GCLOUD_PDC_CLUSTER": "${{ vars.GCLOUD_PDC_CLUSTER }}",
+                "GCLOUD_HOSTED_GRAFANA_ID": "${{ vars.GCLOUD_HOSTED_GRAFANA_ID }}",
+                "GCLOUD_PDC_SIGNING_TOKEN": "${{ secrets.GCLOUD_PDC_SIGNING_TOKEN }}",
+            },
+            {name: value for name, value in deploy["env"].items() if name.startswith("GCLOUD_")},
         )
 
 

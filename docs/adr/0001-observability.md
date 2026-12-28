@@ -24,6 +24,7 @@ What we need:
   - the nightly backup's last success time, from a textfile the backup script writes.
 - **Grafana-side resources as code:** a separate Terraform root module, [`terraform/grafana/`](../../terraform/grafana/README.md), with its state in the existing OCI bucket under its own key. The first step was Alloy's write-only token (#318). Dashboards, alert rules, Telegram and email routing, and the synthetic checks are now managed there.
 - **Credentials:** Alloy's token and the `monitor` password are `production` environment secrets that CD writes to `alloy.env` on the host, apart from the app's `docker.prod.env`. Terraform's own token stays in a local, gitignored `terraform.tfvars`, like OCI's credentials.
+- **Queries on production's database** go through a tunnel that an agent on the host opens to Grafana Cloud (private data source connect), so no port opens. It reaches only Postgres, as a role that can read some columns ([`ansible/README.md`](../../ansible/README.md#the-grafana-tunnel)). Added on 2026-12-28.
 - **An `env` label on every series and log line** (`prod`; `local` for `make obs`), so a QA environment (#302) can share the stack.
 
 ## Options considered

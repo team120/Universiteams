@@ -1,0 +1,41 @@
+---
+# Runs the tunnel's agent (pdc-agent in docker-compose.prod.yml), which lets Grafana query
+# Postgres. deploy.yml imports it last: a wrong token or an outage of Grafana's fails the run,
+# but by then the API runs. tests/test_playbooks.py runs it with a stub docker, and CI's boot
+# job runs the agent itself (.github/scripts/pdc-agent-check.sh).
+- name: Run the tunnel's agent
+  block:
+    - name: Copy the agent's environment
+      ansible.builtin.copy:
+        dest: "{{ deploy_dir }}/pdc-agent.env"
+        content: |
+          {% for name, value in pdc_agent_env.items() %}
+          {{ name }}={{ value }}
+          {% endfor %}
+        mode: "0600"
+      no_log: true
+
+    # Waits for its healthcheck, which passes once the tunnel is connected.
+    - name: Start the agent
+      community.docker.docker_compose_v2:
+        project_src: "{{ deploy_dir }}"
+        project_name: universiteams
+        files:
+          - "{{ compose_file }}"
+        profiles:
+          - tunnel
+        services:
+          - pdc-agent
+        state: present
+        pull: missing
+        wait: true
+        wait_timeout: 90
+
+  rescue:
+    - name: Report that the tunnel is down
+      ansible.builtin.fail:
+        msg: >-
+          The API is deployed and running, but the tunnel's agent isn't connected, so Grafana
+          can't query Postgres. Its logs, in Grafana, say why:
+          {env="prod", service="pdc-agent"}. Docker says:
+          {{ ansible_failed_result.msg | default('nothing', true) }}

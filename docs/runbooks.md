@@ -9,7 +9,7 @@ $ $(terraform -chdir=terraform output -raw ssh_command)   # from the repository'
 $ cd /opt/universiteams
 $ dc() { docker compose -p universiteams -f docker-compose.prod.yml --profile observability "$@"; }
 $ dc ps                              # each service, and how long it's been up
-$ dc logs --since 30m <service>      # app, postgres, redis, reverse-proxy or alloy
+$ dc logs --since 30m <service>      # app, postgres, redis, reverse-proxy, alloy or pdc-agent
 ```
 
 When the trouble started with a deploy, roll back first and investigate after ([`ansible/README.md`](../ansible/README.md#roll-back)).
@@ -132,7 +132,7 @@ The overview's **Memory by service** shows which service is growing, as does `do
 
 `dc logs --since 30m <service>` shows why it stopped. A process the kernel killed for memory also fires [A container ran out of memory](#a-container-ran-out-of-memory). If it keeps restarting after a deploy, roll back.
 
-A container that dies within seconds of each start is rarely running when Alloy scrapes, once a minute, so this alert can miss the crash loop. The alerts for that are [API is down](#api-is-down), [Postgres is down](#postgres-is-down), [Redis is down](#redis-is-down), [A metrics source is down](#a-metrics-source-is-down) for Traefik, and [Production sends no telemetry](#production-sends-no-telemetry) for Alloy.
+A container that dies within seconds of each start is rarely running when Alloy scrapes, once a minute, so this alert can miss the crash loop. The alerts for that are [API is down](#api-is-down), [Postgres is down](#postgres-is-down), [Redis is down](#redis-is-down), [A metrics source is down](#a-metrics-source-is-down) for Traefik, and [Production sends no telemetry](#production-sends-no-telemetry) for Alloy. `pdc-agent`, the [Grafana tunnel](../ansible/README.md#the-grafana-tunnel)'s agent, has none: without it Grafana can't query Postgres, but the API is fine.
 
 ## A container ran out of memory
 

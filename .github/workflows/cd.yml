@@ -293,12 +293,21 @@ jobs:
           ALLOW_DOWNGRADE: ${{ steps.version.outputs.allow_downgrade }}
           # Optional, and not kept on the host: ansible/tasks/grafana-read-role.yml uses it.
           POSTGRES_GRAFANA_READ_PASSWORD: ${{ secrets.POSTGRES_GRAFANA_READ_PASSWORD }}
+          # Optional too: ansible/tasks/pdc-agent.yml writes them to pdc-agent.env on the host.
+          GCLOUD_PDC_CLUSTER: ${{ vars.GCLOUD_PDC_CLUSTER }}
+          GCLOUD_HOSTED_GRAFANA_ID: ${{ vars.GCLOUD_HOSTED_GRAFANA_ID }}
+          GCLOUD_PDC_SIGNING_TOKEN: ${{ secrets.GCLOUD_PDC_SIGNING_TOKEN }}
         run: |
           # An empty inventory matches no host, and Ansible would report success.
           : "${SERVER_HOST:?Set the SERVER_HOST secret}" "${SERVER_USER:?Set the SERVER_USER secret}"
           if [ -z "$POSTGRES_GRAFANA_READ_PASSWORD" ]; then
             echo "::warning::POSTGRES_GRAFANA_READ_PASSWORD isn't set, so this deploy skips the grafana_read role (ansible/README.md)."
           fi
+          for name in GCLOUD_PDC_CLUSTER GCLOUD_HOSTED_GRAFANA_ID GCLOUD_PDC_SIGNING_TOKEN; do
+            if [ -z "${!name}" ]; then
+              echo "::warning::$name isn't set, so this deploy skips the agent of the Grafana tunnel (ansible/README.md)."
+            fi
+          done
           ansible-playbook ansible/deploy.yml \
             -i "$SERVER_HOST," \
             -u "$SERVER_USER" \

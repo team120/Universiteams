@@ -117,10 +117,16 @@
               - app
             state: stopped
 
+        # A database in use can't be renamed, and Grafana keeps its connections open. The new
+        # database doesn't have grafana_read's limits until the next deploy, which also lets
+        # the role sign in again.
         - name: Keep the current database as previous
           community.docker.docker_compose_v2_exec:
             argv: "{{ psql_postgres_db }}"
-            stdin: ALTER DATABASE :"db" RENAME TO previous;
+            stdin: |
+              SELECT 'ALTER ROLE grafana_read NOLOGIN' FROM pg_roles WHERE rolname = 'grafana_read' \gexec
+              SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = 'grafana_read';
+              ALTER DATABASE :"db" RENAME TO previous;
           register: rename
           failed_when: rename.rc != 0
 
