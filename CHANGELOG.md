@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.20.0](https://github.com/team120/Universiteams/compare/v1.19.0...v1.20.0) (2026-12-28)
+
+
+### Features
+
+* **infra:** add the Grafana tunnel's network and token ([#405](https://github.com/team120/Universiteams/issues/405)) ([690d76c](https://github.com/team120/Universiteams/commit/690d76cf5c5e1eab7330341994576446ac4a73ce))
+* **infra:** run the Grafana tunnel's agent on the API host ([#407](https://github.com/team120/Universiteams/issues/407)) ([a83d142](https://github.com/team120/Universiteams/commit/a83d142a61b6a9530aad2657e4b790a6ecc7e65c))
+
 ## [1.19.0](https://github.com/team120/Universiteams/compare/v1.18.2...v1.19.0) (2026-12-28)
 
 
