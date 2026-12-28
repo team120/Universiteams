@@ -5,7 +5,7 @@ import { TokenExpirationTimes } from '../utils/token-expiration/token-expiration
 import { EmailProcessor, EMAIL_SENDERS, IEmailSender } from './email.processor';
 import { NodemailerEmailSender } from './nodemailer.email-sender';
 import { SendGridEmailSender } from './sendgrid.email-sender';
-import { SendInBlueEmailSender } from './sendinblue.email-sender';
+import { BrevoEmailSender } from './brevo.email-sender';
 import { VerificationMessagesService } from './verification-messages.service';
 import { Enrollment } from '../enrollment/enrollment.entity';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -21,7 +21,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
     VerificationMessagesService,
     NodemailerEmailSender,
     SendGridEmailSender,
-    SendInBlueEmailSender,
+    BrevoEmailSender,
     {
       provide: TokenExpirationTimes,
       useValue: new TokenExpirationTimes({
@@ -31,11 +31,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
     {
       provide: EMAIL_SENDERS,
       useFactory: (...emailSenders: IEmailSender[]) => emailSenders,
-      inject: [
-        SendInBlueEmailSender,
-        SendGridEmailSender,
-        NodemailerEmailSender,
-      ],
+      inject: [BrevoEmailSender, SendGridEmailSender, NodemailerEmailSender],
     },
   ],
   exports: [VerificationMessagesService],

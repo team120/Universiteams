@@ -11,7 +11,7 @@ import * as cookieParser from 'cookie-parser';
 import { TokenExpirationTimes } from '../../src/utils/token-expiration/token-expiration-times';
 import { TokenExpirationTimesFake } from '../utils/token-expiration-times.fake';
 import { SendGridEmailSender } from '../../src/email/sendgrid.email-sender';
-import { SendInBlueEmailSender } from '../../src/email/sendinblue.email-sender';
+import { BrevoEmailSender } from '../../src/email/brevo.email-sender';
 import { NodemailerEmailSender } from '../../src/email/nodemailer.email-sender';
 import { LoginDto } from '../../src/auth/dtos/login.dto';
 import { getQueueToken } from '@nestjs/bull';
@@ -50,7 +50,7 @@ describe('auth', () => {
     const module = await createAuthTestModule()
       .overrideProvider(SendGridEmailSender)
       .useValue({})
-      .overrideProvider(SendInBlueEmailSender)
+      .overrideProvider(BrevoEmailSender)
       .useValue({})
       .overrideProvider(NodemailerEmailSender)
       .useValue({})
