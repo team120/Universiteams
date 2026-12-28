@@ -48,7 +48,7 @@ describe('QueryCreator', () => {
     const searchFinding = (projectCount: number) =>
       ({
         getCount: jest.fn().mockResolvedValue(projectCount),
-      } as unknown as SelectQueryBuilder<Project>);
+      }) as unknown as SelectQueryBuilder<Project>;
 
     it('should keep the search when it found projects', async () => {
       const query = searchFinding(2);

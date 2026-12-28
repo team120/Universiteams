@@ -9,7 +9,10 @@ import { PinoLogger } from 'nestjs-pino';
 export class SendGridEmailSender implements IEmailSender {
   private readonly sendGridApi = sendgrid;
 
-  constructor(config: ConfigService, private readonly logger: PinoLogger) {
+  constructor(
+    config: ConfigService,
+    private readonly logger: PinoLogger,
+  ) {
     this.sendGridApi.setApiKey(config.get(SecretsVaultKeys.SENDGRID_API_KEY));
     this.logger.setContext(SendGridEmailSender.name);
   }

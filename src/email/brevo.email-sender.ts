@@ -8,7 +8,10 @@ import { PinoLogger } from 'nestjs-pino';
 export class BrevoEmailSender implements IEmailSender {
   private readonly apiKey: string;
 
-  constructor(config: ConfigService, private readonly logger: PinoLogger) {
+  constructor(
+    config: ConfigService,
+    private readonly logger: PinoLogger,
+  ) {
     this.apiKey = config.getOrThrow<string>(
       SecretsVaultKeys.SENDINBLUE_API_KEY,
     );
