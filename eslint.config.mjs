@@ -1,15 +1,14 @@
 import tsPlugin from '@typescript-eslint/eslint-plugin';
 import tsParser from '@typescript-eslint/parser';
 import { defineConfig } from 'eslint/config';
-import prettierConfig from 'eslint-config-prettier';
-import prettierPlugin from 'eslint-plugin-prettier';
+import prettierRecommended from 'eslint-plugin-prettier/recommended';
 import unusedImports from 'eslint-plugin-unused-imports';
 import globals from 'globals';
 
 export default defineConfig([
   {
     files: ['**/*.ts'],
-    extends: [...tsPlugin.configs['flat/recommended']],
+    extends: [...tsPlugin.configs['flat/recommended'], prettierRecommended],
     languageOptions: {
       parser: tsParser,
       parserOptions: {
@@ -25,12 +24,9 @@ export default defineConfig([
       reportUnusedDisableDirectives: 'off',
     },
     plugins: {
-      prettier: prettierPlugin,
       'unused-imports': unusedImports,
     },
     rules: {
-      ...prettierConfig.rules,
-      ...prettierPlugin.configs.recommended.rules,
       '@typescript-eslint/explicit-function-return-type': 'off',
       '@typescript-eslint/explicit-module-boundary-types': 'off',
       '@typescript-eslint/no-explicit-any': 'off',
