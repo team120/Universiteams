@@ -109,6 +109,16 @@ describe('Project update (e2e)', () => {
     });
   });
 
+  it('should preserve the BadRequest response for an update without a name', async () => {
+    const res = await request(app.getHttpServer())
+      .put(`/projects/${ownProject.id}`)
+      .set('Cookie', accessTokenCookie)
+      .send({ type: ownProject.type });
+
+    expect(res.status).toBe(400);
+    expect(res.body.message).toBe(takenNameMessage);
+  });
+
   describe('when another project already has the name', () => {
     it('should return BadRequest with the taken name message', async () => {
       const existing = await seedProject(1);

@@ -46,7 +46,7 @@ describe('Project enrollments (e2e)', () => {
   const getProject = () =>
     conn.getRepository(Project).findOne({
       where: { id: projectId },
-      select: ['id', 'userCount', 'requestEnrollmentCount'],
+      select: { id: true, userCount: true, requestEnrollmentCount: true },
     });
 
   const getOutsiderEnrollment = () =>
@@ -549,7 +549,7 @@ describe('Project enrollments (e2e)', () => {
       conn.getRepository(Project).findOne({
         where: { id: projectId },
         withDeleted: true,
-        select: ['id', 'logicalDeleteDate'],
+        select: { id: true, logicalDeleteDate: true },
       });
 
     it('should let the leader soft delete the project', async () => {
@@ -944,7 +944,7 @@ describe('Project enrollments (e2e)', () => {
           project: { id: projectId },
           requestState: RequestState.Accepted,
         },
-        select: ['id'],
+        select: { id: true },
       });
       const acceptedIds = acceptedEnrollments.map(({ id }) => id);
       await enrollmentRepository.update(acceptedIds, {

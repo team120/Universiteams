@@ -30,13 +30,12 @@ export class UserService {
     this.logger.debug('Find users and their relations');
     const users = await this.userRepository
       .find({
-        relations: [
-          'userAffiliations',
-          'userAffiliations.researchDepartment',
-          'userAffiliations.researchDepartment.facility',
-          'userAffiliations.researchDepartment.facility.institution',
-          'interests',
-        ],
+        relations: {
+          userAffiliations: {
+            researchDepartment: { facility: { institution: true } },
+          },
+          interests: true,
+        },
       })
       .catch((error: Error) => {
         throw new DbException(error.message, error.stack);
@@ -92,15 +91,13 @@ export class UserService {
     this.logger.debug('Find a user by id and its relations');
     const user = await this.userRepository
       .findOne({
-        relations: [
-          'userAffiliations',
-          'userAffiliations.researchDepartment',
-          'userAffiliations.researchDepartment.facility',
-          'userAffiliations.researchDepartment.facility.institution',
-          'interests',
-          'enrollments',
-          'enrollments.project',
-        ],
+        relations: {
+          userAffiliations: {
+            researchDepartment: { facility: { institution: true } },
+          },
+          interests: true,
+          enrollments: { project: true },
+        },
         where: { id: userId },
       })
       .catch((e: Error) => {

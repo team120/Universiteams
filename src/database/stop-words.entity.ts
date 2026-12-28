@@ -1,6 +1,7 @@
-import { Column, Entity, PrimaryGeneratedColumn } from 'typeorm';
+import { Column, Entity, Index, PrimaryGeneratedColumn } from 'typeorm';
 
 @Entity()
+@Index('stop_words_idx', { synchronize: false })
 export class StopWords {
   @PrimaryGeneratedColumn()
   id: number;

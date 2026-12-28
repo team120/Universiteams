@@ -462,7 +462,10 @@ describe('ProjectService', () => {
               requestState: In([RequestState.Pending, RequestState.Declined]),
               senderId: Not(IsNull()),
             },
-            relations: expect.arrayContaining(['user', 'sender']),
+            relations: expect.objectContaining({
+              user: expect.any(Object),
+              sender: true,
+            }),
           }),
         );
       });
@@ -797,7 +800,12 @@ describe('ProjectService', () => {
               project: { id: 1 },
               user: { id: 8 },
             },
-            select: ['id', 'requestState', 'senderId', 'role'],
+            select: {
+              id: true,
+              requestState: true,
+              senderId: true,
+              role: true,
+            },
           }),
         ]);
       },
