@@ -1,13 +1,15 @@
-"""Tests which playbook installs what on the host.
+"""Tests which playbook installs what on the host, and what a deploy does.
 
 CD runs only deploy.yml, so a file another playbook installs changes on the host only
 when someone runs that playbook by hand. Run with `make ansible-check`: PyYAML comes
 with ansible/.venv.
 """
 
+import json
 import os
 import subprocess
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -183,6 +185,124 @@ class DigestDeployTest(unittest.TestCase):
             )
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("No valid image digest", result.stdout)
+
+
+# Plays the Docker CLI: answers what community.docker asks before running a command, saves
+# psql's input, and ends as psql would.
+STUB_DOCKER = textwrap.dedent(
+    """\
+    #!/usr/bin/env bash
+    case " $* " in
+      *" exec "*)
+        cat > "$STUB_DIR/psql_input"
+        printf '%s' "$STUB_STDERR" >&2
+        exit "$STUB_RC"
+        ;;
+      *" compose version "*) echo '{"version": "5.8.1"}' ;;
+      *" version "*) echo '{"Server": {"ApiVersion": "1.52"}}' ;;
+      *" info "*) echo '{"ClientInfo": {"Plugins": [{"Name": "compose", "Version": "5.8.1"}]}}' ;;
+      *) exit 1 ;;
+    esac
+    """
+)
+
+
+class GrafanaReadRoleTest(unittest.TestCase):
+    """Runs deploy.yml's own tasks for the grafana_read role, against a stub docker.
+
+    CI's boot job runs the SQL itself (.github/scripts/grafana-read-role-check.sh).
+    """
+
+    PASSWORD = "0123456789abcdef" * 4
+    CHECK = "Require a usable password for the grafana_read role, if there is one"
+    ROLE = "Create or update the role that reads the database from Grafana"
+
+    def setUp(self):
+        self.play = yaml.safe_load((ANSIBLE / "deploy.yml").read_text())[0]
+        self.names = [task["name"] for task in self.play["tasks"]]
+
+    def deploy(self, password, rc=0, stderr=""):
+        """Runs the two tasks, and returns the result and what psql got, None if it didn't run."""
+        with tempfile.TemporaryDirectory() as tmp:
+            stub = Path(tmp, "docker")
+            stub.write_text(STUB_DOCKER)
+            stub.chmod(0o755)
+            role = dict(self.play["tasks"][self.names.index(self.ROLE)])
+            role["ansible.builtin.import_tasks"] = str(ANSIBLE / role["ansible.builtin.import_tasks"])
+            play = {
+                "hosts": "localhost",
+                "gather_facts": False,
+                "vars": {**self.play["vars"], "repo_dir": str(REPO), "deploy_dir": str(REPO)},
+                "tasks": [self.play["tasks"][self.names.index(self.CHECK)], role],
+            }
+            playbook = Path(tmp, "playbook.yml")
+            playbook.write_text(json.dumps([play]))
+            env = {
+                **os.environ,
+                "ANSIBLE_CONFIG": str(ANSIBLE / "ansible.cfg"),
+                "ANSIBLE_COLLECTIONS_PATH": str(ANSIBLE / "collections"),
+                "PATH": f"{tmp}:{os.environ['PATH']}",
+                "STUB_DIR": tmp,
+                "STUB_RC": str(rc),
+                "STUB_STDERR": stderr,
+            }
+            env.pop("POSTGRES_GRAFANA_READ_PASSWORD", None)
+            if password is not None:
+                env["POSTGRES_GRAFANA_READ_PASSWORD"] = password
+            result = subprocess.run(
+                ["ansible-playbook", "-v", "-i", "localhost,", "-c", "local", str(playbook)],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            sent = Path(tmp, "psql_input")
+            return result, sent.read_text() if sent.exists() else None
+
+    def test_sends_the_password_and_the_file_to_psql(self):
+        result, sent = self.deploy(self.PASSWORD)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        first, rest = sent.split("\n", 1)
+        self.assertEqual(f"\\set grafana_read_password '{self.PASSWORD}'", first)
+        self.assertEqual((ANSIBLE / "files/grafana-read-role.sql").read_text().strip(), rest.strip())
+        self.assertNotIn(self.PASSWORD, result.stdout + result.stderr)
+
+    def test_skips_the_role_without_a_password(self):
+        # GitHub passes a secret that isn't set as an empty value.
+        for password in (None, ""):
+            with self.subTest(password=password):
+                result, sent = self.deploy(password)
+                self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+                self.assertIsNone(sent)
+
+    def test_refuses_a_malformed_password(self):
+        for password in ("short", "x" * 40 + "'", "x" * 40 + "\n"):
+            with self.subTest(password=password):
+                result, sent = self.deploy(password)
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn("Nothing was deployed", result.stdout)
+                self.assertNotIn(password, result.stdout + result.stderr)
+                self.assertIsNone(sent)
+
+    def test_a_failure_shows_the_reason_without_the_password(self):
+        reason = 'ERROR:  column "type" of relation "project" does not exist'
+        result, _ = self.deploy(self.PASSWORD, rc=3, stderr=f"{reason} {self.PASSWORD}")
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("The API is deployed and running", result.stdout)
+        self.assertIn("of relation", result.stdout)
+        self.assertNotIn(self.PASSWORD, result.stdout + result.stderr)
+
+    def test_checks_the_password_first_and_touches_the_role_last(self):
+        changes_host = self.names.index("Create the deploy directories")
+        self.assertLess(self.names.index(self.CHECK), changes_host)
+        self.assertEqual(self.ROLE, self.names[-1])
+
+    def test_cd_passes_the_secret_to_the_playbook(self):
+        workflow = yaml.safe_load((REPO / ".github/workflows/cd.yml").read_text())
+        deploy = next(step for step in workflow["jobs"]["deploy"]["steps"] if step.get("name") == "Deploy")
+        self.assertEqual(
+            "${{ secrets.POSTGRES_GRAFANA_READ_PASSWORD }}", deploy["env"]["POSTGRES_GRAFANA_READ_PASSWORD"]
+        )
 
 
 if __name__ == "__main__":

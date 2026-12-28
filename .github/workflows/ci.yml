@@ -183,6 +183,9 @@ jobs:
           export API_TAG="$TAG" DATA_DIR="$RUNNER_TEMP/data"
           mkdir -p "$DATA_DIR/postgres"
           .github/scripts/boot-check.sh
+      # On the same stack: the grants name columns, so a migration can break them.
+      - name: Check the grafana_read role
+        run: API_TAG="$TAG" DATA_DIR="$RUNNER_TEMP/data" .github/scripts/grafana-read-role-check.sh
 
   lint-and-format:
     needs: changes

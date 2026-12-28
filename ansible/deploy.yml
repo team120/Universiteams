@@ -12,6 +12,8 @@
     repo_dir: "{{ playbook_dir }}/.."
     compose_file: docker-compose.prod.yml
     app_image: ghcr.io/team120/universiteams-api
+    # Empty when the secret isn't set: the deploy then leaves the role alone.
+    grafana_read_password: "{{ lookup('ansible.builtin.env', 'POSTGRES_GRAFANA_READ_PASSWORD') }}"
     expected_services:
       - alloy
       - app
@@ -54,6 +56,16 @@
       ansible.builtin.assert:
         that: api_digest | default('') | string is match('^sha256:[0-9a-f]{64}$')
         fail_msg: "Pass the recorded image digest, such as -e api_digest=sha256:<64 lowercase hex characters>."
+        quiet: true
+
+    # It goes in single quotes in psql's input. A missing password skips the role, so it
+    # never blocks a release; a malformed one stops here, before anything changes.
+    - name: Require a usable password for the grafana_read role, if there is one
+      ansible.builtin.assert:
+        that: grafana_read_password is match('^([A-Za-z0-9._~-]{32,})?\Z')
+        fail_msg: >-
+          POSTGRES_GRAFANA_READ_PASSWORD must be 32 or more letters, digits, or - . _ ~, such
+          as from openssl rand -hex 32. Nothing was deployed.
         quiet: true
 
     - name: Find the environment files on the controller
@@ -259,3 +271,7 @@
       failed_when: monitor_role.rc != 0
       changed_when: "'CREATE ROLE' in monitor_role.stdout"
       no_log: true
+
+    - name: Create or update the role that reads the database from Grafana
+      ansible.builtin.import_tasks: tasks/grafana-read-role.yml
+      when: grafana_read_password | length > 0

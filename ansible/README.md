@@ -5,7 +5,7 @@ Terraform creates the production VM ([`../terraform/README.md`](../terraform/REA
 | Playbook | What it does | Run it |
 | :------- | :----------- | :----- |
 | `host.yml` | Formats the data volume if it's blank and mounts it at `/srv/data`; installs the pinned Docker Engine; rotates container logs; allows only key-based SSH; turns on unattended upgrades; installs the OCI CLI the backups upload with | `make host`, once per new instance and after changing `host.yml` or a setting it uses in `group_vars/all.yml`. A second run changes nothing. |
-| `deploy.yml` | Copies the compose file, the Traefik and Alloy configurations, `docker.prod.env` and `alloy.env` to `/opt/universiteams` and installs the nightly backup (below), then starts one digest-pinned API image, waits until every service is running, and creates or updates the Postgres role Alloy signs in as | Only by the CD workflow: on each release tag, or by hand to roll back (below). It refuses to run anywhere else. |
+| `deploy.yml` | Copies the compose file, the Traefik and Alloy configurations, `docker.prod.env` and `alloy.env` to `/opt/universiteams` and installs the nightly backup (below), then starts one digest-pinned API image, waits until every service is running, and creates or updates the Postgres roles Alloy and Grafana sign in as | Only by the CD workflow: on each release tag, or by hand to roll back (below). It refuses to run anywhere else. |
 | `reset-db.yml` | Replaces the database with a newly seeded one, keeping the current one as `previous`. It refuses once anyone has signed up | `make reset-db`, after a seed change, while production holds only seed data (see [Reset the database to the seed](#reset-the-database-to-the-seed)) |
 
 Settings shared by all of them are in `group_vars/all.yml`.
@@ -73,6 +73,7 @@ Only the **Universiteams CD** workflow deploys, so deploys never overlap and alw
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `ACCESS_TOKEN_SECRET`, `REFRESH_TOKEN_SECRET`, `EMAIL_VERIFICATION_LINK_SECRET`, `FORGET_PASSWORD_VERIFICATION_LINK_SECRET`, `SENDGRID_API_KEY`, `SENDINBLUE_API_KEY`, `SUPER_ADMIN_EMAIL`, `SUPER_ADMIN_PASSWORD` | The app's settings; `create-env-file.sh` writes them to `docker.prod.env` |
 | `GRAFANA_CLOUD_TOKEN` | Alloy's token, which can only write metrics and logs: `terraform output -raw alloy_token` in `terraform/grafana` |
 | `POSTGRES_MONITOR_PASSWORD` | The password of `monitor`, the Postgres role Alloy reads statistics as: 16 or more letters, digits, or `-._~`, such as `openssl rand -hex 32` |
+| `POSTGRES_GRAFANA_READ_PASSWORD` | Optional: the password of `grafana_read`, the Postgres role for reading data from Grafana ([below](#the-grafana_read-role)): 32 or more of the same characters. Without it, the deploy skips that role |
 
 And these variables, from `terraform output alloy_variables` in `terraform/grafana`: `PROMETHEUS_REMOTE_WRITE_URL`, `PROMETHEUS_USERNAME`, `LOKI_PUSH_URL` and `LOKI_USERNAME`. `create-alloy-env-file.sh` writes them, with the two secrets above, to `alloy.env`, Alloy's environment, kept apart from the app's. It fails the deploy before it reaches the host if any is missing. [`terraform/grafana/README.md`](../terraform/grafana/README.md#6-hand-alloy-its-settings) sets them all.
 
@@ -84,7 +85,27 @@ The deploy pulls only images the host doesn't have yet: the API's exact `tag@sha
 
 After the stack is up, the deploy creates the `monitor` role, or sets its password, with [`alloy/monitor-role.sql`](../alloy/monitor-role.sql). The password reaches `psql` on its input, never on a command line.
 
+Last, the deploy creates or updates the `grafana_read` role ([below](#the-grafana_read-role)).
+
 A new Postgres major is the exception. Postgres keeps each major's data in its own directory, `/srv/data/postgres/<major>/docker`, and refuses to start a new major while an older one's data is there. Move the data first, with `pg_upgrade` or a dump and restore.
+
+### The grafana_read role
+
+`grafana_read` is for querying production's data from Grafana. Nothing connects as it yet. It can read only the columns granted in [`files/grafana-read-role.sql`](files/grafana-read-role.sql), which leave out emails, names, password hashes, session secrets and what users write, except project names. It can't write. Postgres logs every query it runs, and Alloy ships that log to Grafana Cloud.
+
+Generate its password in your password manager, 32 or more letters and digits, and keep it there: Grafana will need it too, and GitHub never shows a secret again. Then store it, pasting it when `gh` asks, and deploy:
+
+```bash
+$ gh secret set POSTGRES_GRAFANA_READ_PASSWORD --env production
+```
+
+To rotate the password, set a new one the same way and redeploy.
+
+- **Without the secret,** the deploy shows a warning and leaves the role as it is, or missing. A malformed password stops the deploy before it changes anything.
+- **If the role's step fails,** the CD run fails and says why, but the API is already running the new version, and the role keeps what it had. Nothing needs a rollback: fix the cause and deploy again.
+- **To let it read a new column or table,** add it to the file. Nothing is readable by default. A migration that renames or drops a column in the file has to change the file too: CI's `boot` job fails otherwise.
+- **After `make reset-db`,** redeploy the current version ([Roll back](#roll-back)). Until then, the role reads nothing, but it can create temporary tables and large objects in the new database.
+- **To remove access,** run `ALTER ROLE grafana_read NOLOGIN` as the superuser and delete the secret, or the next deploy lets it sign in again.
 
 ### Roll back
 
@@ -144,13 +165,13 @@ $ docker run -d --name postgrestest --network restore-check --env-file docker.te
 $ docker run -d --name redistest --network restore-check redis:8.8.5-alpine
 $ docker exec postgrestest sh -c 'until pg_isready -q -h 127.0.0.1; do sleep 1; done'
 $ docker exec -i postgrestest sh -c \
-    'pg_restore --exit-on-error --single-transaction --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+    'pg_restore --exit-on-error --single-transaction --no-owner --no-acl -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
     < "$dir/latest.dump" &&
   docker run --rm --name restore-api --network restore-check --env-file docker.test.env \
     -p 127.0.0.1:3000:3000 ghcr.io/team120/universiteams-api:<version>
 ```
 
-The restore either completes or changes nothing, and the API starts only if it completed. Once the API logs that it started, <http://localhost:3000/docs> loads, and logging in as a production user works. Stop it with Ctrl+C. Then delete the containers with their volumes, which hold the restored data, and the dump:
+The restore either completes or changes nothing, and the API starts only if it completed. `--no-acl` leaves out the grants, because the scratch server doesn't have the `grafana_read` role they name. Once the API logs that it started, <http://localhost:3000/docs> loads, and logging in as a production user works. Stop it with Ctrl+C. Then delete the containers with their volumes, which hold the restored data, and the dump:
 
 ```bash
 $ docker rm -fv postgrestest redistest && docker network rm restore-check && rm -r "$dir"
@@ -167,10 +188,11 @@ $ cd /opt/universiteams
 $ dc() { docker compose -p universiteams -f docker-compose.prod.yml "$@"; }
 ```
 
-1. Restore into a database named `restored`. If this fails, production hasn't changed: drop `restored` and stop here.
+1. Restore into a database named `restored`. If this fails, production hasn't changed: drop `restored` and stop here. On a server without the `grafana_read` role, add `--no-acl`; the next deploy creates the role and its grants. A backup doesn't hold the database's own privileges, so the `REVOKE` keeps `grafana_read` from creating temporary tables in the new one.
 
    ```bash
    $ dc exec -T postgres sh -c 'createdb -U "$POSTGRES_USER" restored &&
+       psql -U "$POSTGRES_USER" -d restored -c "REVOKE TEMPORARY ON DATABASE restored FROM PUBLIC" &&
        pg_restore --exit-on-error --single-transaction --no-owner -U "$POSTGRES_USER" -d restored' < ~/latest.dump
    ```
 
