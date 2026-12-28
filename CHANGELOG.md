@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.19.0](https://github.com/team120/Universiteams/compare/v1.18.2...v1.19.0) (2026-12-28)
+
+
+### Features
+
+* **infra:** add a read-only Postgres role for Grafana ([#393](https://github.com/team120/Universiteams/issues/393)) ([d7a79c4](https://github.com/team120/Universiteams/commit/d7a79c418b351b99ab09db10b2b4ea3a5525cb20))
+
 ## [1.18.2](https://github.com/team120/Universiteams/compare/v1.18.1...v1.18.2) (2026-12-28)
 
 
