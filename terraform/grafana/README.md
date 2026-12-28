@@ -10,7 +10,7 @@ So far it creates:
 - The Telegram and email contact points, and the notification policy that routes alerts to them by severity ([`alerting.tf`](alerting.tf)).
 - An alert rule for each alert in [`alerts.json`](alerts.json), in the Universiteams folder. [`docs/runbooks.md`](../../docs/runbooks.md) says what to do when each one fires.
 - Synthetic Monitoring, turned on in the stack, with the token its probes publish with, and its two checks: the API's `/readyz` and the frontend, called from outside by Grafana's public probes ([`synthetic.tf`](synthetic.tf)).
-- Grafana's side of the tunnel to production's Postgres: a private data source connect (PDC) network, and the token an agent on the API host will join it with ([`pdc.tf`](pdc.tf)). No agent runs yet, so it reaches nothing.
+- Grafana's side of the tunnel to production's Postgres: a private data source connect (PDC) network, and the token the agent on the API host joins it with ([`pdc.tf`](pdc.tf)). The agent is in `docker-compose.prod.yml`, and [`ansible/README.md`](../../ansible/README.md#the-grafana-tunnel) says what it can reach.
 
 It's a root module of its own, apart from [`../`](../README.md) (OCI), with its state in the same bucket under another key. The stack is free; nothing here is billed.
 
@@ -136,7 +136,7 @@ Then check in the stack's **Explore**: `up{env="prod"}` is 1 for every job, and 
 
 ## 7. Hand over the tunnel's settings
 
-The tunnel lets the stack's Grafana query production's Postgres as [`grafana_read`](../../ansible/README.md#the-grafana_read-role), a role that can only read some columns. An agent on the API host will open it from the inside, so the host opens no port. Set the agent's settings in the **production** environment:
+The tunnel lets the stack's Grafana query production's Postgres as [`grafana_read`](../../ansible/README.md#the-grafana_read-role), a role that can only read some columns. An [agent](../../ansible/README.md#the-grafana-tunnel) on the API host opens it from the inside, so the host opens no port. Set the agent's settings in the **production** environment:
 
 ```bash
 terraform output -json pdc_variables | jq -r 'to_entries[] | "\(.key) \(.value)"' |
@@ -144,9 +144,21 @@ terraform output -json pdc_variables | jq -r 'to_entries[] | "\(.key) \(.value)"
 terraform output -raw pdc_token | gh secret set GCLOUD_PDC_SIGNING_TOKEN --env production
 ```
 
-Nothing reads them until the agent is in `docker-compose.prod.yml`. Until then the network has no agent, and a data source that uses it can't connect.
+The next deploy starts the agent. Until then the network has no agent, and a data source that uses it can't connect.
 
 The token goes straight from the state to GitHub. Don't print it, and don't save a plan with `-out` where others can read it: a plan's output hides the token, but the file holds it as plain text, as the state does.
+
+Then create the data source by hand: that keeps the role's password out of the Terraform state, and Terraform's account an Editor. In the stack, **Connections** → **Add new connection** → **PostgreSQL** → **Add new data source**, with:
+
+- **Name:** `Universiteams prod Postgres (read-only)`.
+- **Host URL:** `postgres:5432`, as the agent's allowlist has it. An IP address or another name is refused.
+- **Database name:** `universiteams`.
+- **Username** and **Password:** `grafana_read` and its [password](../../ansible/README.md#the-grafana_read-role), from your password manager.
+- **TLS/SSL Mode:** `disable`. Postgres has no certificate; the tunnel encrypts the traffic up to the host.
+- **Max open:** 2. The role allows 3 connections.
+- **Private data source connect:** `Universiteams prod Postgres`.
+
+**Save & test** then says that the connection works. If the data source has a **Permissions** tab, remove **Viewer** and **Editor** from it, so only admins can query.
 
 ## Day 2
 

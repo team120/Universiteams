@@ -186,6 +186,14 @@ jobs:
       # On the same stack: the grants name columns, so a migration can break them.
       - name: Check the grafana_read role
         run: API_TAG="$TAG" DATA_DIR="$RUNNER_TEMP/data" .github/scripts/grafana-read-role-check.sh
+      - name: Look up the tunnel's hostnames (temporary)
+        run: |
+          for host in private-datasource-connect{-api,}{-,.}prod-sa-east-1.grafana.net; do
+            echo "$host: $(getent hosts "$host" || echo none)"
+          done
+      # Also on the same stack, as that role: Grafana must reach Postgres and nothing else.
+      - name: Check the Grafana tunnel's agent
+        run: API_TAG="$TAG" DATA_DIR="$RUNNER_TEMP/data" .github/scripts/pdc-agent-check.sh
 
   lint-and-format:
     needs: changes

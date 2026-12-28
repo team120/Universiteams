@@ -1,0 +1,30 @@
+# Grafana's side of the tunnel, for pdc-agent-check.sh: on top of docker-compose.prod.yml,
+# under the hostnames that pdc-agent makes from GCLOUD_PDC_CLUSTER=ci. The agent runs as in
+# production, except that it trusts this side's certificate.
+# FAKE_PDC_TLS is a directory with cert.pem and key.pem.
+services:
+  fake-pdc:
+    profiles:
+      - tunnel
+    build:
+      dockerfile_inline: |
+        FROM python:3.14-alpine
+        RUN apk add --no-cache openssh
+    command: python -u /fake-pdc/fake_pdc.py serve
+    volumes:
+      - ./.github/scripts/fake-pdc:/fake-pdc:ro
+      - ${FAKE_PDC_TLS:?}:/tls:ro
+    healthcheck:
+      test: ['CMD', 'test', '-e', '/tmp/ready']
+      interval: 1s
+      retries: 30
+    networks:
+      tunnel:
+        aliases:
+          - private-datasource-connect-api-ci.grafana.net
+          - private-datasource-connect-ci.grafana.net
+  pdc-agent:
+    environment:
+      SSL_CERT_FILE: /tls/cert.pem
+    volumes:
+      - ${FAKE_PDC_TLS:?}:/tls:ro

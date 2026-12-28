@@ -1,7 +1,7 @@
 ---
 # Creates or updates the Postgres role grafana_read (files/grafana-read-role.sql). deploy.yml
-# imports it last, once the API runs: the grants need its migrated schema, and a failure here
-# leaves the API up. tests/test_playbooks.py runs it with a stub docker.
+# imports it once the API runs: the grants need its migrated schema, and a failure here leaves
+# the API up. tests/test_playbooks.py runs it with a stub docker.
 - name: Create or update the grafana_read role
   community.docker.docker_compose_v2_exec:
     project_src: "{{ deploy_dir }}"

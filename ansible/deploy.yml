@@ -14,6 +14,12 @@
     app_image: ghcr.io/team120/universiteams-api
     # Empty when the secret isn't set: the deploy then leaves the role alone.
     grafana_read_password: "{{ lookup('ansible.builtin.env', 'POSTGRES_GRAFANA_READ_PASSWORD') }}"
+    # The settings of the tunnel's agent. If any is empty, the deploy leaves the agent alone.
+    pdc_agent_env:
+      GCLOUD_PDC_CLUSTER: "{{ lookup('ansible.builtin.env', 'GCLOUD_PDC_CLUSTER') }}"
+      GCLOUD_HOSTED_GRAFANA_ID: "{{ lookup('ansible.builtin.env', 'GCLOUD_HOSTED_GRAFANA_ID') }}"
+      GCLOUD_PDC_SIGNING_TOKEN: "{{ lookup('ansible.builtin.env', 'GCLOUD_PDC_SIGNING_TOKEN') }}"
+    # Without pdc-agent, which starts later and may be missing.
     expected_services:
       - alloy
       - app
@@ -66,6 +72,16 @@
         fail_msg: >-
           POSTGRES_GRAFANA_READ_PASSWORD must be 32 or more letters, digits, or - . _ ~, such
           as from openssl rand -hex 32. Nothing was deployed.
+        quiet: true
+
+    # They go unquoted into pdc-agent.env. As with the password, only a malformed one stops here.
+    - name: Require usable settings for the tunnel's agent, if there are any
+      ansible.builtin.assert:
+        that: pdc_agent_env.values() | reject('match', '^[A-Za-z0-9+/=._-]*\Z') | list | length == 0
+        fail_msg: >-
+          GCLOUD_PDC_CLUSTER, GCLOUD_HOSTED_GRAFANA_ID or GCLOUD_PDC_SIGNING_TOKEN has a character
+          that doesn't belong there, such as a space or a line break. Set them again as
+          terraform/grafana/README.md says. Nothing was deployed.
         quiet: true
 
     - name: Find the environment files on the controller
@@ -239,7 +255,10 @@
           got: {{ running_services | join(', ') or 'none' }}, API image {{ app_images | join(', ') or 'none' }}.
         quiet: true
       vars:
-        running_services: "{{ compose.containers | selectattr('State', 'equalto', 'running') | map(attribute='Service') | sort }}"
+        # An earlier deploy's agent is on the list too.
+        running_services: >-
+          {{ compose.containers | selectattr('State', 'equalto', 'running')
+             | map(attribute='Service') | reject('equalto', 'pdc-agent') | sort }}
         app_images: "{{ compose.containers | selectattr('Service', 'equalto', 'app') | map(attribute='Image') | list }}"
 
     # Alloy's Postgres exporter signs in as monitor, with the password in alloy.env. psql
@@ -275,3 +294,7 @@
     - name: Create or update the role that reads the database from Grafana
       ansible.builtin.import_tasks: tasks/grafana-read-role.yml
       when: grafana_read_password | length > 0
+
+    - name: Run the agent of the tunnel from Grafana to the database
+      ansible.builtin.import_tasks: tasks/pdc-agent.yml
+      when: pdc_agent_env.values() | reject('equalto', '') | list | length == 3
