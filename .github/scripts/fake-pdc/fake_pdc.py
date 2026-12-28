@@ -3,6 +3,7 @@
   serve            Signs the agent's SSH key if it has the right token, and runs the SSH server
                    the agent connects to. Port 7000 answers anyone, as something the agent can
                    reach but the tunnel must not.
+  stall            Accepts connections on SSH's port and never answers.
   ask HOST PORT    Connects to HOST:PORT through the tunnel, as Grafana does, says something and
                    prints "answered" or "refused". It fails if neither happens.
   relay HOST PORT  Listens on port 6543 and passes each connection on through the tunnel.
@@ -91,6 +92,13 @@ def serve():
     subprocess.run(["/usr/sbin/sshd", "-D", "-e", "-f", KEYS / "sshd_config"], check=True)
 
 
+def stall():
+    connections = []
+    with socket.create_server(("", 22)) as server:
+        while True:
+            connections.append(server.accept())
+
+
 def tunnel_port():
     """The port where sshd listens for the agent's tunnel: the only one on 127.0.0.1."""
     ports = set()
@@ -144,4 +152,4 @@ def relay(host, port):
                 threading.Thread(target=pump, args=ends, daemon=True).start()
 
 
-{"serve": serve, "ask": ask, "relay": relay}[sys.argv[1]](*sys.argv[2:])
+{"serve": serve, "stall": stall, "ask": ask, "relay": relay}[sys.argv[1]](*sys.argv[2:])

@@ -6,7 +6,7 @@ services:
   fake-pdc:
     profiles:
       - tunnel
-    build:
+    build: &build
       dockerfile_inline: |
         FROM python:3.14-alpine
         RUN apk add --no-cache openssh
@@ -23,6 +23,19 @@ services:
         aliases:
           - private-datasource-connect-api-ci.grafana.net
           - private-datasource-connect-ci.grafana.net
+          - private-datasource-connect-api-stalled.grafana.net
+  # With GCLOUD_PDC_CLUSTER=stalled, the token is right but the SSH server never says a word.
+  stalled-pdc:
+    profiles:
+      - tunnel
+    build: *build
+    command: python -u /fake-pdc/fake_pdc.py stall
+    volumes:
+      - ./.github/scripts/fake-pdc:/fake-pdc:ro
+    networks:
+      tunnel:
+        aliases:
+          - private-datasource-connect-stalled.grafana.net
   pdc-agent:
     environment:
       SSL_CERT_FILE: /tls/cert.pem

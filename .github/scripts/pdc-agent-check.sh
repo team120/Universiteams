@@ -3,8 +3,9 @@
 # that boot-check.sh and grafana-read-role-check.sh leave running, against a stand-in for
 # Grafana's side of the tunnel (fake-pdc/), since the real one needs the production token.
 #
-# Through the tunnel, grafana_read can query Postgres, and nothing else answers. A wrong token
-# leaves the agent unhealthy, which fails the deploy's last step, and the API ready.
+# Through the tunnel, grafana_read can query Postgres, and nothing else answers. Without a
+# tunnel, because of a wrong token or an SSH server that doesn't answer, the agent isn't
+# healthy, which fails the deploy's last step, and the API is ready.
 #
 # Env: API_TAG and DATA_DIR, as for boot-check.sh.
 
@@ -29,13 +30,13 @@ fail() {
   exit 1
 }
 
-# As deploy.yml writes it.
-set_token() {
-  printf '%s\n' GCLOUD_PDC_CLUSTER=ci GCLOUD_HOSTED_GRAFANA_ID=123456 "GCLOUD_PDC_SIGNING_TOKEN=$1" > pdc-agent.env
+# Writes the token and the cluster as deploy.yml does.
+configure() {
+  printf '%s\n' "GCLOUD_PDC_CLUSTER=$2" GCLOUD_HOSTED_GRAFANA_ID=123456 "GCLOUD_PDC_SIGNING_TOKEN=$1" > pdc-agent.env
 }
 
 # As deploy.yml starts it, waiting for its healthcheck.
-start_agent() { "${compose[@]}" "$@" up --detach --wait --wait-timeout 60 pdc-agent; }
+start_agent() { "${compose[@]}" "$@" up --detach --wait --wait-timeout "${WAIT:-60}" pdc-agent; }
 
 api_is_ready() { "${compose[@]}" exec -T app wget -q -T 5 -O /dev/null http://127.0.0.1:3000/readyz; }
 
@@ -49,20 +50,26 @@ expect() {
 }
 
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 -subj /CN=fake-pdc \
-  -addext 'subjectAltName=DNS:private-datasource-connect-api-ci.grafana.net' \
+  -addext 'subjectAltName=DNS:private-datasource-connect-api-ci.grafana.net,DNS:private-datasource-connect-api-stalled.grafana.net' \
   -keyout "$FAKE_PDC_TLS/key.pem" -out "$FAKE_PDC_TLS/cert.pem" 2> /dev/null
 # The agent doesn't run as this user.
 chmod -R a+rX "$FAKE_PDC_TLS"
 
-set_token glc_wrong-token
-"${compose[@]}" up --detach --build --wait fake-pdc
+configure glc_wrong-token ci
+"${compose[@]}" up --detach --build --wait fake-pdc stalled-pdc
 
 echo "== With a wrong token, the agent is never healthy, and the API is ready"
 if start_agent; then fail "The agent is healthy with a wrong token."; fi
 api_is_ready || fail "The API isn't ready while the agent fails."
 
-echo "== With the right one, it connects"
-set_token glc_right-token
+echo "== Nor when the SSH server accepts the connection and then says nothing"
+configure glc_right-token stalled
+if WAIT=20 start_agent; then fail "The agent is healthy without a tunnel."; fi
+"${compose[@]}" exec -T pdc-agent wget -q -O /dev/null http://127.0.0.1:8090/metrics ||
+  fail "The agent didn't get as far as the SSH server."
+
+echo "== With the right token and server, it connects"
+configure glc_right-token ci
 start_agent || fail "The agent didn't connect."
 
 echo "== It's only on Postgres's side network"
@@ -113,5 +120,5 @@ for other in "${others[@]}"; do
   # shellcheck disable=SC2086 # a host and a port
   expect answered $other
 done
-"${compose[@]}" rm --stop --force pdc-agent fake-pdc
+"${compose[@]}" rm --stop --force pdc-agent fake-pdc stalled-pdc
 echo "The tunnel reaches Postgres and nothing else."
