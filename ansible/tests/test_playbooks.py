@@ -350,6 +350,8 @@ class TunnelAgentTest(unittest.TestCase):
         """Runs the agent's two tasks. Returns the result, the agent's environment file with its
         mode, and how Compose was called, the last two None if there's none."""
         with tempfile.TemporaryDirectory() as tmp:
+            compose_file = self.play["vars"]["compose_file"]
+            Path(tmp, compose_file).write_bytes((REPO / compose_file).read_bytes())
             result = run_tasks(
                 tmp,
                 self.play,

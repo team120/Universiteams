@@ -14,7 +14,8 @@ set -euo pipefail
 FAKE_PDC_TLS=$(mktemp -d)
 export FAKE_PDC_TLS
 prod=(docker compose -p boot -f docker-compose.prod.yml --profile tunnel)
-compose=("${prod[@]}" -f .github/scripts/fake-pdc/compose.yml)
+no_profile=(docker compose -p boot -f docker-compose.prod.yml -f .github/scripts/fake-pdc/compose.yml)
+compose=("${no_profile[@]}" --profile tunnel)
 # As grafana-read-role-check.sh leaves it.
 role_password=grafana_read_check_password_0123456789
 
@@ -98,6 +99,11 @@ projects=$(query 'SELECT count(*) FROM project') || fail "grafana_read can't que
 ((projects > 0)) || fail "The tunnel found no projects."
 echo "$projects projects"
 if query 'SELECT email FROM "user"'; then fail "grafana_read could read emails through the tunnel."; fi
+
+echo "== A deploy that skips the agent leaves it running"
+# deploy.yml's main step removes orphans, and doesn't turn on the agent's profile.
+"${no_profile[@]}" up --detach --remove-orphans app
+[[ "$("${compose[@]}" ps --quiet --status running pdc-agent)" == "$agent" ]] || fail "The agent was replaced or removed."
 
 echo "== Without the limit in docker-compose.prod.yml, the others answer"
 # So a refusal above is the limit at work, not something that's down.

@@ -81,6 +81,7 @@ def serve():
     (KEYS / "sshd_config").write_text(SSHD_CONFIG)
 
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.load_cert_chain("/tls/cert.pem", "/tls/key.pem")
     api = ThreadingHTTPServer(("", 443), Api)
     api.socket = context.wrap_socket(api.socket, server_side=True)
