@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.18.1](https://github.com/team120/Universiteams/compare/v1.18.0...v1.18.1) (2026-12-28)
+
+
+### Fixes
+
+* rate-limit auth endpoints and stop revealing registered emails ([#375](https://github.com/team120/Universiteams/issues/375)) ([f2c9086](https://github.com/team120/Universiteams/commit/f2c90865a6d6791e66510bf4792551843e4675f4))
+
 ## [1.18.0](https://github.com/team120/Universiteams/compare/v1.17.4...v1.18.0) (2026-12-27)
 
 
