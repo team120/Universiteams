@@ -14,6 +14,22 @@ output "alloy_token" {
   sensitive   = true
 }
 
+# By the names pdc-agent reads. Its cluster is the stack's region, as the stack's own PDC app
+# has it.
+output "pdc_variables" {
+  description = "The production environment's variables for the tunnel's agent, by name (see README)."
+  value = {
+    GCLOUD_PDC_CLUSTER       = data.grafana_cloud_stack.this.region_slug
+    GCLOUD_HOSTED_GRAFANA_ID = data.grafana_cloud_stack.this.id
+  }
+}
+
+output "pdc_token" {
+  description = "The GCLOUD_PDC_SIGNING_TOKEN secret: the token the tunnel's agent joins its network with."
+  value       = grafana_cloud_private_data_source_connect_network_token.postgres.token
+  sensitive   = true
+}
+
 output "stack_url" {
   description = "The Grafana Cloud stack."
   value       = data.grafana_cloud_stack.this.url

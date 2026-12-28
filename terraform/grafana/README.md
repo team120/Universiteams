@@ -10,6 +10,7 @@ So far it creates:
 - The Telegram and email contact points, and the notification policy that routes alerts to them by severity ([`alerting.tf`](alerting.tf)).
 - An alert rule for each alert in [`alerts.json`](alerts.json), in the Universiteams folder. [`docs/runbooks.md`](../../docs/runbooks.md) says what to do when each one fires.
 - Synthetic Monitoring, turned on in the stack, with the token its probes publish with, and its two checks: the API's `/readyz` and the frontend, called from outside by Grafana's public probes ([`synthetic.tf`](synthetic.tf)).
+- Grafana's side of the tunnel to production's Postgres: a private data source connect (PDC) network, and the token an agent on the API host will join it with ([`pdc.tf`](pdc.tf)). No agent runs yet, so it reaches nothing.
 
 It's a root module of its own, apart from [`../`](../README.md) (OCI), with its state in the same bucket under another key. The stack is free; nothing here is billed.
 
@@ -90,12 +91,13 @@ terraform init -backend-config=backend.hcl
 terraform plan
 ```
 
-On a new stack, the first plan adds 37 resources:
+On a new stack, the first plan adds 39 resources:
 
 - `grafana_cloud_access_policy.alloy`, with the scopes `metrics:write` and `logs:write` on the stack's realm, and its token;
 - Terraform's service account in the stack, and its token;
 - the **Universiteams** folder and its six dashboards;
 - Synthetic Monitoring: the installation, the policy and token its probes publish with, and the two checks;
+- the tunnel's network and its token;
 - the three contact points and the notification policy;
 - the 17 alert rules.
 
@@ -132,10 +134,27 @@ The next deploy starts Alloy and creates Postgres's `monitor` role with that pas
 
 Then check in the stack's **Explore**: `up{env="prod"}` is 1 for every job, and Loki has logs for each `service`.
 
+## 7. Hand over the tunnel's settings
+
+The tunnel lets the stack's Grafana query production's Postgres as [`grafana_read`](../../ansible/README.md#the-grafana_read-role), a role that can only read some columns. An agent on the API host will open it from the inside, so the host opens no port. Set the agent's settings in the **production** environment:
+
+```bash
+terraform output -json pdc_variables | jq -r 'to_entries[] | "\(.key) \(.value)"' |
+  while read -r name value; do gh variable set "$name" --env production --body "$value"; done
+terraform output -raw pdc_token | gh secret set GCLOUD_PDC_SIGNING_TOKEN --env production
+```
+
+Nothing reads them until the agent is in `docker-compose.prod.yml`. Until then the network has no agent, and a data source that uses it can't connect.
+
+The token goes straight from the state to GitHub. Don't print it, and don't save a plan with `-out` where others can read it: a plan's output hides the token, but the file holds it as plain text, as the state does.
+
 ## Day 2
 
 - **Rotating Alloy's token:** `terraform apply -replace=grafana_cloud_access_policy_token.alloy`, set `GRAFANA_CLOUD_TOKEN` again (step 6), and redeploy right away. The old token stops working at once, and Grafana Cloud refuses what Alloy sends until the redeploy: that data is lost.
 - **Rotating the monitor password:** set a new `POSTGRES_MONITOR_PASSWORD` and redeploy: the deploy updates the role.
+- **Rotating the tunnel's token:** `terraform apply -replace=grafana_cloud_private_data_source_connect_network_token.postgres`, then set `GCLOUD_PDC_SIGNING_TOKEN` again (step 7) and redeploy. The old token stops working at once, but an SSH certificate it already got lasts up to an hour.
+- **If the tunnel's token leaks:** it can't read the stack, and the host has no port for it. But whoever joins the network with it receives queries meant for Postgres, and can ask the data source for `grafana_read`'s password. Rotate the token, then that [password](../../ansible/README.md#the-grafana_read-role), in the data source too.
+- **Closing the tunnel:** delete the data source that uses it in Grafana. To remove the network too, delete [`pdc.tf`](pdc.tf), its two outputs and [its test](tests/pdc.tftest.hcl), and apply.
 - **The Telegram bot's token:** if it leaks, send `/revoke` to @BotFather and pick the bot. Put the new token in `terraform.tfvars` and apply: alerts don't reach Telegram until then.
 - **Who gets the alerts:** add or remove people in the Telegram group; for email, change `alert_emails` and apply.
 - **Routing:** Terraform owns the stack's whole notification policy, and its contact points are read-only in the UI: change [`alerting.tf`](alerting.tf) and apply. An apply replaces any policy added by hand.
@@ -145,4 +164,4 @@ Then check in the stack's **Explore**: `up{env="prod"}` is 1 for every job, and 
 - **Outside checks:** change them in [`synthetic.tf`](synthetic.tf). The free tier has 100k executions a month, and each location's run counts as one: `terraform test` fails if they'd take more. Grafana retires a location now and then; the plan then fails and lists the ones it has.
 - **Dashboards:** [`dashboards/README.md`](dashboards/README.md) says where each one comes from and how to change one.
 - **Alerts:** each entry of [`alerts.json`](alerts.json) becomes a rule that evaluates `expr` every minute, as a Prometheus alerting rule: every series it returns fires, once it has returned it for `for`. So `expr` includes the comparison, such as `max(pg_up{env="$env"}) < 1`; Grafana runs it as it runs the Prometheus rules it converts. Write it like a dashboard's query, with `env="$env"` first in every selector: Terraform puts `prod` in its place. `severity` is `critical` or `warning`, which picks the contact point. `summary` is the message, a Grafana template, and `runbook` is the section of [`docs/runbooks.md`](../../docs/runbooks.md) the alert links to: add the section with the alert. `datasource` is only for Grafana Cloud's own usage metrics, `grafanacloud-usage`. An expression that returns nothing is OK, so one for a metric that neither Alloy nor the outside checks send would never fire: `make dashboards-check` refuses it, along with a broken runbook link. For an expression with more logic than a comparison, add cases to [`tests/alerts.promtest.yml`](tests/alerts.promtest.yml): made-up series, and whether the alert fires on them.
-- **Tests:** `terraform test` runs the configuration against a mocked provider: that Alloy's token can only write to this stack, that the outputs give `alloy.env` the right endpoints, that every dashboard lands in the folder under its JSON's uid, that Terraform's account in the stack is an Editor, that alerts reach the contact point for their severity, that every alert rule has a routed severity, its runbook and `prod` in its query, that the outside checks stay within the free tier and have the labels their alerts select, and that the alert channels' variables refuse a person's chat ID, a malformed bot token and a missing or malformed address. It needs no credentials; CI runs it with `fmt -check` and `validate`, and `make dashboards-check` checks the dashboards' JSON and `alerts.json`. It then runs promtool's tests of the alerts, with the Prometheus image that `docker-compose.obs.yml` pins, so it needs Docker: `dashboards.py test-alerts` writes `alerts.json`'s expressions, with `$env` set as Terraform sets it, as a Prometheus rule file in a temporary directory, and runs the tests there.
+- **Tests:** `terraform test` runs the configuration against a mocked provider: that Alloy's token can only write to this stack, that the outputs give `alloy.env` the right endpoints, that every dashboard lands in the folder under its JSON's uid, that Terraform's account in the stack is an Editor, that alerts reach the contact point for their severity, that every alert rule has a routed severity, its runbook and `prod` in its query, that the outside checks stay within the free tier and have the labels their alerts select, that the tunnel's network and token are production's in this stack, and that the alert channels' variables refuse a person's chat ID, a malformed bot token and a missing or malformed address. It needs no credentials; CI runs it with `fmt -check` and `validate`, and `make dashboards-check` checks the dashboards' JSON and `alerts.json`. It then runs promtool's tests of the alerts, with the Prometheus image that `docker-compose.obs.yml` pins, so it needs Docker: `dashboards.py test-alerts` writes `alerts.json`'s expressions, with `$env` set as Terraform sets it, as a Prometheus rule file in a temporary directory, and runs the tests there.
