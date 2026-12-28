@@ -108,8 +108,6 @@ export class ProjectService {
   constructor(
     @InjectRepository(Project)
     private readonly projectRepository: Repository<Project>,
-    @InjectRepository(User)
-    private readonly userRepository: Repository<User>,
     @InjectRepository(ResearchDepartment)
     private readonly departmentRepository: Repository<ResearchDepartment>,
     @InjectRepository(Interest)
