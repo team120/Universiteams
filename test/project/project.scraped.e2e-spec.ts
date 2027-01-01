@@ -270,6 +270,9 @@ describe('Scraped projects (e2e)', () => {
   });
 
   it('should update the stored projects on the next run, and stop listing the ones no source has', async () => {
+    const suggested = () =>
+      conn.query(`SELECT word FROM unique_words WHERE word = 'matcsn8652'`);
+    expect(await suggested()).toHaveLength(1);
     const before = await scraped('SNTOEC977');
     listed = {
       general: [{ ...running, director: 'Otra Directora' }],
@@ -284,6 +287,8 @@ describe('Scraped projects (e2e)', () => {
     expect(after.id).toBe(before.id);
     expect(after.director).toBe('Otra Directora');
     expect(await scraped('MATCSN8652')).toBeUndefined();
+    // Nor are its words suggested as a spelling correction
+    expect(await suggested()).toHaveLength(0);
 
     // Listed again by its source: the same project comes back
     listed = { general: [finished, running], faculty: [runningInFaculty] };

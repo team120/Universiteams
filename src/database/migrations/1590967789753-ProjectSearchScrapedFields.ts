@@ -5,7 +5,7 @@ const scrapedFields = ['p."externalCode"', 'p.director', 'p."coDirector"'];
 
 // The search views of the FullTextSearch migration, with more columns of the project.
 // Names carry their schema: see that migration
-const searchViews = (projectFields: string[]) => {
+const searchViews = (projectFields: string[], listedOnly: boolean) => {
   const document = (config: string, withId: boolean) => {
     const vector = (text: string) =>
       `to_tsvector(${config}, public.unaccent(coalesce(${text}, '')))`;
@@ -44,6 +44,7 @@ const searchViews = (projectFields: string[]) => {
       ON p.id = enr."projectId"
     LEFT JOIN public."user" usr
       ON enr."userId" = usr.id
+    ${listedOnly ? 'WHERE p."logicalDeleteDate" IS NULL' : ''}
     GROUP BY
       p.id`;
   };
@@ -74,13 +75,15 @@ const searchViews = (projectFields: string[]) => {
 };
 
 // A scraped project is also found by its code, its director and its co-director.
+// Deleted projects are left out: the search never lists them, and ingestion deletes
+// the projects its sources stop listing, whose words would still be suggested.
 // The search views are built again; no data is changed
 export class ProjectSearchScrapedFields1590967789753 implements MigrationInterface {
   public async up(queryRunner: QueryRunner): Promise<void> {
-    await queryRunner.query(searchViews(scrapedFields));
+    await queryRunner.query(searchViews(scrapedFields, true));
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {
-    await queryRunner.query(searchViews([]));
+    await queryRunner.query(searchViews([], false));
   }
 }
