@@ -6,7 +6,7 @@ Every source was read on **2027-01-01**. Counts were measured by parsing the dow
 
 ## Recommendation for the catalog experiment
 
-1. **UTN FRSN's own list** ([Proyectos UTN 2026](https://www.frsn.utn.edu.ar/?page_id=198)): 21 projects, each with a one-page PDF. It is the faculty the discovery starts at, and the only UTN source found where every project has an abstract published on the faculty's own site.
+1. **UTN FRSN's own list** ([Proyectos UTN 2026](https://www.frsn.utn.edu.ar/?page_id=198)): 21 projects, each with a one-page PDF. It is the faculty the discovery starts at, and the only UTN source found that publishes abstracts as text on the faculty's own site: all 19 PDFs that could be read have one, and the other two were refused by the server, so theirs are unverified.
 2. **UTN Rectorado's table of approved projects in force** ([PID vigentes homologados](https://utn.edu.ar/es/secretaria-sctyp/programas/proyectos-i-d/principal-vh)): 665 projects across all regional faculties in a single HTML table. It adds the research programme (the "area" field FRSN's list lacks) for FRSN's projects, and enough pages for Search Console to show something in seven weeks. It has no abstracts.
 
 Join the two by project code. The codes are written differently in each (`matcsn8652` and `MATCSN8652` on FRSN's page and PDF, `MATCSN0008652` in the Rectorado table), so normalise them: upper-case, and drop the zero padding before the number.
@@ -79,9 +79,10 @@ Notes:
 
 Sources: EVC-CIN 2026 [bases](https://evc.cin.edu.ar/files/2026/BASES%20Becas%20de%20Estimulo%20a%20las%20Vocaciones%20Cientificas%202026.pdf), [regulation](https://evc.cin.edu.ar/files/2026/REGLAMENTO%20Becas%20de%20Estimulo%20a%20las%20Vocaciones%20Cientificas%202026.pdf) (articles 6 to 8) and [schedule](https://evc.cin.edu.ar/files/2026/CRONOGRAMA%20BECAS%20EVC%20CIN%202026.pdf); FRSN's [Becas estudiantiles](https://www.frsn.utn.edu.ar/?page_id=318); UTN's [student scholarships page](https://utn.edu.ar/es/secretaria-sctyp/becas/alumnos); FRBA's [Becas de investigación](https://frba.utn.edu.ar/investigacion/becas-de-investigacion/).
 
-Two things matter for the product:
+Three things matter for the product:
 
-- Both main calls require the student to already have a project and a director. Finding one is the step nothing published helps with.
+- EVC-CIN requires the student to already have an accredited project and a director. Nothing published helps a student find one.
+- FRSN's UTN research scholarships require less: a place in a research group or area that offers one. The areas list below helps with that, by group rather than by project.
 - FRSN publishes a yearly [list of areas offering UTN scholarships](https://www.frsn.utn.edu.ar/wp-content/uploads/2026/03/Areas-Becas-UTN-2026-1.pdf) (March 2026): by department, each research group, lab or course with a description, what the student would do, the person responsible, a contact email and requirements. It is the nearest thing FRSN has to "who takes students", and it is a PDF that mixes research with teaching-support and office roles. Bring it to the interviews in #354 and #355: ask whether students know it exists.
 
 ### Calendar for 2027
@@ -90,7 +91,7 @@ Two things matter for the product:
 | --- | --- |
 | 4 February to 4 March | FRBA research scholarships open (confirmed; FRBA only) |
 | February to March (expected) | FRSN's UTN scholarship call and its areas list, by the 2026 pattern. Confirm the date with the Secretaría de Estudiantes (se@frsn.utn.edu.ar) |
-| 1 April | UTN projects start and end on this date (every FRSN project whose dates were read runs 1 April to 31 March), so the project list changes then |
+| 31 March and 1 April | UTN projects end on 31 March and new ones start on 1 April (every FRSN project whose dates were read runs 1 April to 31 March), so the project list changes then |
 | July to August (expected) | EVC-CIN 2027 call, by the 2026 pattern. Watch [evc.cin.edu.ar](https://evc.cin.edu.ar/) |
 
 ## Channels: where FRSN students hear faculty news
