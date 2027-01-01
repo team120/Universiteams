@@ -51,12 +51,15 @@ export class ProjectOrigin1590967789752 implements MigrationInterface {
       )`);
   }
 
-  // Scraped projects are deleted: without "origin" they would be listed as
+  // Scraped projects are deleted, with the favorites users gave them: without "origin" they would be listed as
   // native ones, and their names may repeat
   public async down(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`DROP TABLE IF EXISTS "project_source"`);
     await queryRunner.query(
       `DELETE FROM "project_research_department" WHERE "projectId" IN (SELECT "id" FROM "project" WHERE "origin" = 'scraped')`,
+    );
+    await queryRunner.query(
+      `DELETE FROM "favorite" WHERE "projectId" IN (SELECT "id" FROM "project" WHERE "origin" = 'scraped')`,
     );
     await queryRunner.query(`DELETE FROM "project" WHERE "origin" = 'scraped'`);
     await queryRunner.query(
