@@ -4,7 +4,8 @@ const ok = (body: string) => new Response(body, { status: 200 });
 
 describe('PoliteHttpFetcher', () => {
   const setup = (responses: (Response | Error)[]) => {
-    const fetch = jest.fn(async () => {
+    const fetch = jest.fn(async (url: string) => {
+      void url;
       const next = responses.shift();
       if (next instanceof Error) throw next;
       return next;
@@ -56,5 +57,40 @@ describe('PoliteHttpFetcher', () => {
       'Could not read https://frsn/list',
     );
     expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  const redirect = (location: string) =>
+    new Response('', { status: 301, headers: { location } });
+
+  it('should follow a redirect within the site', async () => {
+    const { fetch, fetcher } = setup([
+      redirect('https://www.utn.example/table'),
+      ok('table'),
+    ]);
+
+    expect(await fetcher.text('https://utn.example/table')).toBe('table');
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      'https://utn.example/table',
+      'https://www.utn.example/table',
+    ]);
+  });
+
+  it.each([
+    'http://169.254.169.254/latest/meta-data',
+    'https://postgres:5432/',
+    'http://utn.example/table',
+  ])('should not follow a redirect to %s', async (location) => {
+    const { fetch, fetcher } = setup([
+      redirect(location),
+      redirect(location),
+      redirect(location),
+    ]);
+
+    await expect(fetcher.text('https://utn.example/table')).rejects.toThrow(
+      'to another site',
+    );
+    expect(
+      fetch.mock.calls.every(([url]) => url === 'https://utn.example/table'),
+    ).toBe(true);
   });
 });

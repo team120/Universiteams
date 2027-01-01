@@ -117,12 +117,15 @@ describe("UTN Rectorado's table", () => {
 describe("FRSN's list", () => {
   it('should read the numbered links to PDFs, and no other link', () => {
     const html = `
-      <p><a href="https://frsn/01.pdf" target="_blank"><strong>01</strong>&#8211; Valorización de cenizas</a></p>
-      <p><a href="https://frsn/12.pdf">12-Herramientas</a></p>
-      <p><a href="https://frsn/reglamento.pdf">Reglamento</a> <a href="/contacto">Contacto</a></p>`;
+      <p><a href="https://www.frsn.utn.edu.ar/01.pdf" target="_blank"><strong>01</strong>&#8211; Valorización de cenizas</a></p>
+      <p><a href="https://www.frsn.utn.edu.ar/12.pdf">12-Herramientas</a></p>
+      <p><a href="https://www.frsn.utn.edu.ar/reglamento.pdf">Reglamento</a> <a href="/contacto">Contacto</a></p>`;
     expect(parseFrsnList(html)).toEqual([
-      { pdfUrl: 'https://frsn/01.pdf', title: 'Valorización de cenizas' },
-      { pdfUrl: 'https://frsn/12.pdf', title: 'Herramientas' },
+      {
+        pdfUrl: 'https://www.frsn.utn.edu.ar/01.pdf',
+        title: 'Valorización de cenizas',
+      },
+      { pdfUrl: 'https://www.frsn.utn.edu.ar/12.pdf', title: 'Herramientas' },
     ]);
   });
 });
@@ -156,8 +159,8 @@ describe("FRSN's project sheet", () => {
 
 describe('UtnFrsnSource', () => {
   const list = `
-    <a href="https://frsn/01.pdf">01- valorización de cenizas</a>
-    <a href="https://frsn/02.pdf">02- gestión</a>`;
+    <a href="https://www.frsn.utn.edu.ar/01.pdf">01- valorización de cenizas</a>
+    <a href="https://www.frsn.utn.edu.ar/02.pdf">02- gestión</a>`;
 
   it('should read the list, then each PDF in order', async () => {
     const fetcher: PageFetcher = {
@@ -179,12 +182,18 @@ describe('UtnFrsnSource', () => {
       pdfReader,
     ).fetchProjects();
 
-    expect(fetcher.bytes).toHaveBeenNthCalledWith(1, 'https://frsn/01.pdf');
-    expect(fetcher.bytes).toHaveBeenNthCalledWith(2, 'https://frsn/02.pdf');
+    expect(fetcher.bytes).toHaveBeenNthCalledWith(
+      1,
+      'https://www.frsn.utn.edu.ar/01.pdf',
+    );
+    expect(fetcher.bytes).toHaveBeenNthCalledWith(
+      2,
+      'https://www.frsn.utn.edu.ar/02.pdf',
+    );
     expect(projects).toEqual([
       {
         sourceId: 'utn-frsn',
-        url: 'https://frsn/01.pdf',
+        url: 'https://www.frsn.utn.edu.ar/01.pdf',
         institution: utn,
         code: 'MATCSN8652',
         title: 'valorización de cenizas',
@@ -214,6 +223,23 @@ describe('UtnFrsnSource', () => {
 
     await expect(
       new UtnFrsnSource(fetcher, pdfReader).fetchProjects(),
-    ).rejects.toThrow('Could not parse https://frsn/01.pdf');
+    ).rejects.toThrow('Could not parse https://www.frsn.utn.edu.ar/01.pdf');
+  });
+
+  it.each([
+    'http://169.254.169.254/latest/01.pdf',
+    'https://www.frsn.utn.edu.ar.example.com/01.pdf',
+    'http://www.frsn.utn.edu.ar/01.pdf',
+  ])('should not read %s, which is not a file of FRSN', async (pdfUrl) => {
+    const fetcher: PageFetcher = {
+      text: async () => `<a href="${pdfUrl}">01- valorización</a>`,
+      bytes: jest.fn(async () => new ArrayBuffer(0)),
+    };
+    const pdfReader: PdfTextReader = { firstPage: async () => sheet() };
+
+    await expect(
+      new UtnFrsnSource(fetcher, pdfReader).fetchProjects(),
+    ).rejects.toThrow('is not a file of');
+    expect(fetcher.bytes).not.toHaveBeenCalled();
   });
 });

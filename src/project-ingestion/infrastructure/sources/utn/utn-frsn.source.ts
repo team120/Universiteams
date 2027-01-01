@@ -119,6 +119,10 @@ export class UtnFrsnSource implements ProjectSource {
     const projects: SourceProject[] = [];
     // One PDF at a time: the fetcher pauses between them
     for (const { title, pdfUrl } of list) {
+      // The page is not ours: it must not make the ingestion read anything but FRSN's own files
+      if (!pdfUrl.startsWith(`${new URL(this.url).origin}/`)) {
+        throw new Error(`${pdfUrl} is not a file of ${this.url}`);
+      }
       const pdf = await this.fetcher.bytes(pdfUrl);
       let sheet: FrsnSheet;
       try {
