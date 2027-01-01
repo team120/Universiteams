@@ -147,6 +147,8 @@ describe('Scraped projects (e2e)', () => {
     // The e2e suites share one database, and others count its projects
     await removeScrapedData();
     await conn.query('REFRESH MATERIALIZED VIEW project_search_index');
+    // Or the spelling suggestions of other suites would come from scraped words
+    await conn.query('REFRESH MATERIALIZED VIEW unique_words');
   });
 
   afterAll(async () => {
@@ -249,6 +251,22 @@ describe('Scraped projects (e2e)', () => {
         (project: { externalCode: string }) => project.externalCode,
       ),
     ).toContain('MATCSN8652');
+  });
+
+  it.each([
+    ['its code', 'MATCSN8652', 'MATCSN8652'],
+    ['the start of its code', 'matcsn', 'MATCSN8652'],
+    ["its director's surname", 'pelozo', 'MATCSN8652'],
+    ["its co-director's surname", 'paz', 'SNTOEC977'],
+  ])('should find a scraped project by %s', async (_, search, code) => {
+    const found = [
+      ...(await list(`?generalSearch=${search}`)).projects,
+      ...(await list(`?generalSearch=${search}&isDown=true`)).projects,
+    ];
+
+    expect(
+      found.map((project: { externalCode: string }) => project.externalCode),
+    ).toEqual([code]);
   });
 
   it('should update the stored projects on the next run, and stop listing the ones no source has', async () => {
