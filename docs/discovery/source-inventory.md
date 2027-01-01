@@ -16,7 +16,7 @@ Constraints that follow from what was found:
 - **Abstracts: do not publish them yet.** Neither site states a licence or terms of use; the footer is only "© 2027 UTN". Under the rules in #352 that means facts only (code, title, director, co-director, dates, programme, faculty) until the SCyT or the director gives permission. Ask for it in [#356](https://github.com/team120/Universiteams/issues/356). Until then, link to the FRSN PDF as the source.
 - **Never extract `INTEGRANTES FRSN`.** FRSN's PDFs list team members by name. Only director and co-director may be published.
 - **No contact or "takes students" field exists in either source.** The closest thing FRSN publishes is the yearly scholarship-areas PDF (see [Calls for students](#calls-for-students)), which is organised by research group, not by project.
-- **FRSN's server is slow and refuses bursts.** It needed a browser user agent, and about half the requests in a quick run were refused. Extract once, politely (one request every few seconds, with retries), and commit the result.
+- **FRSN's server is slow and refuses bursts.** It needed a browser user agent, and many requests in a quick run were refused. Extract once, politely (one request every few seconds, with retries), and commit the result.
 - **The Rectorado table is 14 months old** ("Actualizado al 01/11/2025"). 31 of its projects ended in 2025 and 310 end during 2026, so compute `status` from the end date instead of assuming "in force".
 
 If a second faculty is wanted later, take **UTN FRBA**: it is the only source found that says which projects take students and what they require. It is not recommended now because its abstracts and requirements are links to Google Drive files rather than text, and its main list names every team member.
@@ -39,7 +39,7 @@ If a second faculty is wanted later, take **UTN FRBA**: it is the only source fo
 
 | Source | Format | Projects | With abstract | Last published | Cadence | Licence or terms |
 | --- | --- | --- | --- | --- | --- | --- |
-| [UTN FRSN, Proyectos UTN 2026](https://www.frsn.utn.edu.ar/?page_id=198) | Web page plus one PDF per project | 21 | 16 of the 16 PDFs that could be downloaded; the other 5 were refused by the server | PDFs created 2026-08-04 | Appears yearly (the page is titled by year) | None stated |
+| [UTN FRSN, Proyectos UTN 2026](https://www.frsn.utn.edu.ar/?page_id=198) | Web page plus one PDF per project | 21 | 19 of the 19 PDFs that could be downloaded; the other 2 were refused by the server | PDFs uploaded August 2026 | Appears yearly (the page is titled by year) | None stated |
 | [UTN Rectorado, PID vigentes homologados](https://utn.edu.ar/es/secretaria-sctyp/programas/proyectos-i-d/principal-vh) | One HTML table | 665 (21 from San Nicolás) | 0 | 2025-11-01 | Irregular | None stated |
 | [UTN FRBA, PID activos 2026](https://frba.utn.edu.ar/wp-content/uploads/2026/02/Listado-de-PID-ACTIVOS-2026.pdf) | PDF, 14 pages | 90 | 0 as text; 89 link to a summary file on Google Drive | 2026-02-13 | Yearly, in February, with the scholarship call | None stated |
 | [UTN FRBA, PID offered for student scholarships](https://frba.utn.edu.ar/wp-content/uploads/2026/02/Listado-de-PID-para-ofertar.pdf) | PDF, 9 pages | 92 | 0 as text; links to summary and requirements on Google Drive | 2026-02-06 | Yearly, in February | None stated |
@@ -63,7 +63,7 @@ Fields per source:
 Notes:
 
 - **FRSN.** The page gives number, title, code and director; the PDF adds co-director, dates, members and the abstract. The research office is the Secretaría de Ciencia y Tecnología ([page](https://www.frsn.utn.edu.ar/?page_id=360)).
-- **Rectorado.** The 21 San Nicolás rows match FRSN's list only in part: the Rectorado table still has six projects that ended on 2026-03-31, and lacks the projects that started on 2026-04-01. A per-faculty page for San Nicolás also exists (`.../principal-vh/xfacultad/vh-sn`) with director emails, but it says "Actualizado al 30/08/2022" and returned 404 to a direct request; do not use it.
+- **Rectorado.** The 21 San Nicolás rows match FRSN's 21 only in part: 15 projects are in both. The Rectorado table still has six that ended on 2026-03-31, and lacks six from FRSN's list (the five whose PDFs could be read started on 2026-04-01). One project's end date differs between the two (`MATCSN8652`: 2026 in the Rectorado table, 2027 in FRSN's PDF); prefer FRSN's, which is newer. A per-faculty page for San Nicolás also exists (`.../principal-vh/xfacultad/vh-sn`) with director emails, but it says "Actualizado al 30/08/2022" and returned 404 to a direct request; do not use it.
 - **UNR.** No university-wide list was found. Each faculty publishes its own, in its own format; FAPyD's is the cleanest found, FCEIA's (the engineering faculty, closest to FRSN's subjects) is stale.
 - **SICyTAR.** The field list comes from the [`proyectos_2018` resource page](https://datasets.datos.mincyt.gob.ar/dataset/proyectos-de-ciencia-tecnologia-e-innovacion/archivo/50f6887a-386a-4e83-bc4c-80dfd002cbde). The CSV files could not be downloaded (both `datos.gob.ar` and the MINCyT portal refused connections or returned 502), so row and abstract counts are not measured, and the licence is unconfirmed. Even if both turn out well, the newest data is from 2019 and the project table carries no faculty or director name, so it does not suit a catalog of projects a student can join now.
 
@@ -90,7 +90,7 @@ Two things matter for the product:
 | --- | --- |
 | 4 February to 4 March | FRBA research scholarships open (confirmed; FRBA only) |
 | February to March (expected) | FRSN's UTN scholarship call and its areas list, by the 2026 pattern. Confirm the date with the Secretaría de Estudiantes (se@frsn.utn.edu.ar) |
-| 1 April | UTN projects start and end on this date (every FRSN project runs 1 April to 31 March), so the project list changes then |
+| 1 April | UTN projects start and end on this date (every FRSN project whose dates were read runs 1 April to 31 March), so the project list changes then |
 | July to August (expected) | EVC-CIN 2027 call, by the 2026 pattern. Watch [evc.cin.edu.ar](https://evc.cin.edu.ar/) |
 
 ## Channels: where FRSN students hear faculty news
@@ -109,7 +109,7 @@ Not verifiable by desk research, so ask in #354: the student union's social medi
 | --- | --- | --- |
 | [UNMdP Exactas, search for research "adscripciones"](https://exactas.mdp.edu.ar/buscador-de-adscripciones-a-la-investigacion/) | A page of cards, one per open place: tasks, requirements, number of places, duration, tutor and email | The closest to what Universiteams proposes: it lists openings for students, not projects. Worth asking the faculty how much it is used |
 | [UTN FRBA, projects offered for student scholarships](https://frba.utn.edu.ar/investigacion/becas-de-investigacion/) | A yearly PDF of projects that take scholarship students, with a requirements link each, tied to the February call | Shows a UTN faculty already publishing "takes students" per project; the format is a PDF with Drive links |
-| [UNCuyo, research catalog](https://www.uncuyo.edu.ar/ciencia_tecnica_y_posgrado/catalogo_investigacion/) | A university-wide search of funded projects by academic unit and call | An institutional record of projects; nothing in it is aimed at students |
+| [UNCuyo, research catalog](https://www.uncuyo.edu.ar/ciencia_tecnica_y_posgrado/catalogo_investigacion/) | A university-wide search of funded projects by academic unit and call | An institutional record of projects, searched like a database; it does not say which projects take students |
 
 No evidence of student use was found for any of them; that needs a conversation with each office.
 
@@ -121,4 +121,4 @@ No evidence of student use was found for any of them; that needs a conversation 
 ## Not done here
 
 - **The private list of people to interview** (about 15 students and 10 directors). Directors' names are public in the sources above; students and contact details are not, and the list belongs in the shared private folder, not in this repository.
-- The sign-in test, the SICyTAR counts, and the five FRSN PDFs the server refused, as noted above.
+- The sign-in test, the SICyTAR counts, and the two FRSN PDFs the server refused, as noted above.
