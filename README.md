@@ -132,7 +132,7 @@ The ingestion runs on demand, not on a schedule. After a build (`npm run build`,
 ```bash
 $ npm run ingest:projects
 # In the prod stack
-$ docker compose -p prod -f docker-compose.prod.yml exec app node dist/project-ingestion/cli
+$ docker compose -p prod -f docker-compose.prod.yml exec app env NODE_ENV=prod node dist/project-ingestion/cli
 ```
 
 It takes a few minutes, because FRSN's server refuses requests that come in a burst: its PDFs are read one every 4 seconds, with retries. A run stores nothing unless every source was read and every project is complete. It updates the scraped projects already stored (matched by code), and stops listing the ones that no source lists any more.
