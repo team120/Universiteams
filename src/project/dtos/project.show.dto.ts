@@ -2,10 +2,27 @@ import { Exclude, Expose, Transform } from 'class-transformer';
 import { ResearchDepartmentShowDto } from '../../research-department/dtos/department.show.dto';
 import { EnrollmentShowDto } from '../../enrollment/dtos/enrollment.show.dto';
 import { InterestShowDto } from '../../interest/dtos/interest.show.dto';
-import { ProjectLanguage, ProjectType } from '../project.entity';
+import { ProjectLanguage, ProjectOrigin, ProjectType } from '../project.entity';
 import { ExposeType } from '../../utils/decorators/expose-type.decorator';
 import { RequestState } from '../../enrollment/enrollment.entity';
 import { projectSummary } from '../project.summary';
+
+// A public list where a scraped project was read
+@Exclude()
+export class ProjectSourceShowDto {
+  // The id of the source, e.g. utn-rectorado
+  @Expose({ name: 'sourceId' })
+  id: string;
+  // Who publishes the source
+  @Expose()
+  name: string;
+  // The project's own page or file in the source when it has one, or the list
+  @Expose()
+  url: string;
+  // The day the source was last read (YYYY-MM-DD)
+  @Expose()
+  readOn: string;
+}
 
 @Exclude()
 export class ProjectInListDto {
@@ -15,6 +32,23 @@ export class ProjectInListDto {
   name: string;
   @Expose()
   type: ProjectType;
+  // native: published here by its members. scraped: read from a university's
+  // public list; it has no members here, and the fields below are only set then
+  @Expose()
+  origin: ProjectOrigin;
+  // The project's code in its university
+  @Expose()
+  externalCode: string | null;
+  @Expose()
+  startDate: string | null;
+  @Expose()
+  director: string | null;
+  @Expose()
+  coDirector: string | null;
+  // Where a scraped project was read, the most specific source first. Empty
+  // for a native project
+  @ExposeType(ProjectSourceShowDto)
+  sources: ProjectSourceShowDto[];
   @Expose()
   language: ProjectLanguage;
   @Expose()

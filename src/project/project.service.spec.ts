@@ -260,7 +260,7 @@ describe('ProjectService', () => {
         await service.update(1, { name: 'Proyecto nuevo' }, leader);
 
         expect(projectRepositoryMock.findOne).toHaveBeenCalledWith({
-          where: { name: 'Proyecto nuevo' },
+          where: { name: 'Proyecto nuevo', origin: 'native' },
           withDeleted: true,
         });
       });

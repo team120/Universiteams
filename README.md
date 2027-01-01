@@ -123,6 +123,26 @@ The 20 demo users sign in as `user<n>@example.com` with `Password_<n>` only in d
 
 The seed runs once, as a migration. A database that already recorded `SeedDb` (a current dev, staging or production database) doesn't get the generated projects. In dev, run `make clean-dv` and `make dev` to re-seed. While production holds only seed data, `make reset-db` seeds it again (see [Reset the database to the seed](ansible/README.md#reset-the-database-to-the-seed)).
 
+### Scraped projects
+
+Besides the projects their members publish here (`origin: native`), the API lists projects read from universities' public lists (`origin: scraped`): UTN Rectorado's table of R&D projects and UTN San Nicolás' (FRSN) project sheets. `GET /projects` returns both, each with its `origin`; `?origin=native` or `?origin=scraped` keeps one kind. A scraped project also has its `externalCode`, `director`, `coDirector`, `startDate` and `sources` (where it was read and when), is found by the search also by its code and its directors' names, is filed under its faculty and research programme (stored as a facility and a research department), has no members and takes no enrollment requests. Like every project, it is finished (`isDown`) once its `endDate` has passed, and the list leaves finished projects out unless `isDown=true` asks for them.
+
+The ingestion runs on demand, not on a schedule. After a build (`npm run build`, already done in the prod image):
+
+```bash
+$ npm run ingest:projects
+# In the prod stack
+$ docker compose -p prod -f docker-compose.prod.yml exec app env NODE_ENV=prod node dist/project-ingestion/cli
+```
+
+It takes a few minutes, because FRSN's server refuses requests that come in a burst: its PDFs are read one every 4 seconds, with retries. A run stores nothing unless every source was read and every project is complete. It updates the scraped projects already stored (matched by code), and stops listing the ones that no source lists any more.
+
+Rules the ingestion follows (from [#353](https://github.com/team120/Universiteams/issues/353)): no abstract is read or stored, since the sources state no licence; of the people in FRSN's PDFs only the director and co-director are read, never the team's members; and the status comes from the end date, not from the source.
+
+To take a project down or fix its title, add its code to `src/project-ingestion/domain/overrides.ts` and run the ingestion again.
+
+The code is in `src/project-ingestion`, split in `domain/` (rules, no I/O), `application/` (the use case and its ports) and `infrastructure/` (adapters). To read another university, add a `ProjectSource` adapter under `infrastructure/sources/` and list it in `PROJECT_SOURCES` in `project-ingestion.module.ts`.
+
 ### Upgrading from Postgres 12
 
 Every environment runs Postgres 18. A dev database that Postgres 12 created doesn't start on it: the `postgres` container exits with `Error: in 18+, these Docker images are configured to store database data in a format which is compatible with "pg_ctlcluster"`. That database only holds seed data, so delete it, and the app seeds a new one at startup:

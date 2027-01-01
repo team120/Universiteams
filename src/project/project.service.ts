@@ -30,7 +30,7 @@ import {
   ProjectSingleDto,
   ProjectsResult,
 } from './dtos/project.show.dto';
-import { Project } from './project.entity';
+import { Project, ProjectOrigin } from './project.entity';
 import { QueryCreator } from './project.query.creator';
 import {
   Enrollment,
@@ -84,7 +84,8 @@ const enrolledUserRelations = {
   },
 };
 
-// project.name is the only unique column of the project table
+// Native projects have unique names. It is the only unique index of the
+// project table that a request can violate
 const projectNameTakenMessage =
   'Ya existe un proyecto con el mismo nombre, por favor elige otro nombre';
 
@@ -236,7 +237,7 @@ export class ProjectService {
       const existingProject = await queryRunner.manager
         .getRepository(Project)
         .findOne({
-          where: { name: createDto.name },
+          where: { name: createDto.name, origin: ProjectOrigin.Native },
           withDeleted: true,
         });
       if (existingProject) {
@@ -395,13 +396,13 @@ export class ProjectService {
     }
 
     // Validate if there is an existing project with the same name.
-    // Deleted projects keep their names: the name column is unique
+    // Deleted projects keep their names: native names are unique
     if (updateDto.name !== project.name) {
       if (updateDto.name == null) {
         throw new BadRequest(projectNameTakenMessage);
       }
       const existingProject = await this.projectRepository.findOne({
-        where: { name: updateDto.name },
+        where: { name: updateDto.name, origin: ProjectOrigin.Native },
         withDeleted: true,
       });
       if (existingProject) {
@@ -573,9 +574,20 @@ export class ProjectService {
     try {
       const project = await queryRunner.manager.findOne(Project, {
         where: { id: projectId },
-        select: { id: true, name: true, requestEnrollmentCount: true },
+        select: {
+          id: true,
+          name: true,
+          origin: true,
+          requestEnrollmentCount: true,
+        },
       });
       if (!project) throw projectNotFoundError;
+      // Nobody here could answer the request
+      if (project.origin === ProjectOrigin.Scraped) {
+        throw new BadRequest(
+          'Este proyecto fue importado de una fuente pública y todavía no acepta solicitudes de inscripción',
+        );
+      }
 
       // Runs requests and invitations for this user one at a time
       await this.lockUser(queryRunner.manager, user.id);

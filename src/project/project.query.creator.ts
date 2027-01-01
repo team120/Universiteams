@@ -190,6 +190,12 @@ export class QueryCreator extends EntityQueryCreator<Project> {
       });
     }
 
+    if (filters.origin) {
+      relatedEntitiesJoinsQuery.andWhere('project.origin = :origin', {
+        origin: filters.origin,
+      });
+    }
+
     if (filters.isDown !== undefined) {
       if (filters.isDown === false)
         relatedEntitiesJoinsQuery.andWhere(
@@ -380,6 +386,7 @@ export class QueryCreator extends EntityQueryCreator<Project> {
         'researchDepartmentInstitution',
       )
       .leftJoinAndSelect('project.interests', 'projectInterests')
+      .leftJoinAndSelect('project.sources', 'projectSource')
       // Only embed current leaders and admins
       .leftJoinAndSelect(
         'project.enrollments',
@@ -444,6 +451,7 @@ export class QueryCreator extends EntityQueryCreator<Project> {
     }
 
     finalPaginatedQuery.orderBy(orderKey);
+    finalPaginatedQuery.addOrderBy('projectSource.position');
 
     return finalPaginatedQuery;
   }
@@ -472,6 +480,7 @@ export class QueryCreator extends EntityQueryCreator<Project> {
       // A project with no interests or no members left is still shown, like
       // in the list
       .leftJoinAndSelect('project.interests', 'interests')
+      .leftJoinAndSelect('project.sources', 'projectSource')
       .leftJoinAndSelect(
         'project.enrollments',
         'enrollment',
@@ -487,7 +496,8 @@ export class QueryCreator extends EntityQueryCreator<Project> {
       .leftJoinAndSelect('userResearchDepartment.facility', 'userFacility')
       .leftJoinAndSelect('userFacility.institution', 'userInstitution')
       .leftJoinAndSelect('user.interests', 'userInterests')
-      .where('project.id = :projectId', { projectId: id });
+      .where('project.id = :projectId', { projectId: id })
+      .orderBy('projectSource.position');
 
     if (currentUser) {
       const subqueryCurrentUserData = this.projectRepository
