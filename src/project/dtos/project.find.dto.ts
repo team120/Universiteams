@@ -12,7 +12,7 @@ import {
 import { ExposeType } from '../../utils/decorators/expose-type.decorator';
 import { IsAfter } from '../../utils/decorators/is-after.validator';
 import { ParseOptionalBoolean } from '../../utils/decorators/parse-optional-boolean.decorator';
-import { ProjectType } from '../project.entity';
+import { ProjectOrigin, ProjectType } from '../project.entity';
 import { RequestState } from '../../enrollment/enrollment.entity';
 import { AscendingDescendingOrder } from '../../utils/sorting';
 
@@ -34,6 +34,11 @@ export class ProjectFindDto {
   @IsEnum(ProjectType)
   @Expose()
   type?: ProjectType;
+  // Only native projects or only scraped ones; both when left out
+  @IsOptional()
+  @IsEnum(ProjectOrigin)
+  @Expose()
+  origin?: ProjectOrigin;
   @IsOptional()
   @IsBoolean()
   @ParseOptionalBoolean({ defaultValue: false })

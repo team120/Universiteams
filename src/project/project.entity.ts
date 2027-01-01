@@ -1,5 +1,6 @@
 import { Enrollment, RequestState } from '../enrollment/enrollment.entity';
 import {
+  Index,
   Column,
   CreateDateColumn,
   DeleteDateColumn,
@@ -9,6 +10,7 @@ import {
   OneToMany,
   PrimaryGeneratedColumn,
 } from 'typeorm';
+import { ProjectSource } from './project-source.entity';
 import { ResearchDepartment } from '../research-department/department.entity';
 import { Interest } from '../interest/interest.entity';
 import { Favorite } from '../favorite/favorite.entity';
@@ -31,7 +33,25 @@ export enum ProjectLanguage {
   ENGLISH = 'english',
 }
 
+// Where a project comes from. A native project is published here by its members. A scraped
+// project is read from a university's public list by the project ingestion: it has no members
+// here, and each run of the ingestion writes its data again
+export enum ProjectOrigin {
+  Native = 'native',
+  Scraped = 'scraped',
+}
+
 @Entity()
+// Two universities can run projects with the same title, and a member can publish a project
+// that a university also lists
+@Index('UQ_project_native_name', ['name'], {
+  unique: true,
+  where: `"origin" = 'native'`,
+})
+@Index('UQ_project_scraped_external_code', ['externalCode'], {
+  unique: true,
+  where: `"origin" = 'scraped'`,
+})
 export class Project {
   @PrimaryGeneratedColumn()
   id: number;
@@ -39,8 +59,25 @@ export class Project {
   creationDate: string;
   @DeleteDateColumn()
   logicalDeleteDate: Date;
-  @Column({ unique: true })
+  @Column()
   name: string;
+  @Column({ default: ProjectOrigin.Native })
+  origin: ProjectOrigin;
+  // The fields below are only set on scraped projects
+  // The project's code in its university, normalized
+  @Column({ nullable: true })
+  externalCode: string;
+  @Column({ type: 'date', nullable: true })
+  startDate: string;
+  @Column({ nullable: true })
+  director: string;
+  @Column({ nullable: true })
+  coDirector: string;
+  // Where the project was read, the most specific source first
+  @OneToMany(() => ProjectSource, (source) => source.project, {
+    cascade: ['insert'],
+  })
+  sources: ProjectSource[];
   @Column('text', { select: false, nullable: true })
   description: string;
   @Column({ type: 'date', nullable: true })
